@@ -1,0 +1,810 @@
+{
+  "source": {
+    "repo": "github.com/aradley/ESFS",
+    "branch": "memory_optimised",
+    "commit": "8f405bf",
+    "file": "src/esfs/ESFS.py",
+    "v2_lines": 3243
+  },
+  "gates": {
+    "kernel_identical_inputs": {
+      "result": "0.000e+00 on ESS, EP, SW, SG",
+      "note": "v3's `_fused_overlap_ess_numba` vs ESFS2's, fed byte-identical RFms/QFms/RFMs/QFMs/max_ent_options/case tables/null_mean. ESFS2's kernel defaults to anchor_code=0 (APEX); the first run of this check used that default and compared v3 against the OLD theory, reporting a spurious 1.46e-01. Re-run with anchor_code=1."
+    },
+    "package_synthetic": {
+      "binary": "0.000e+00 on ESSs, EPs, SWs, SGs (45 pairs)",
+      "continuous": "0.000e+00 on ESSs, EPs, SWs, SGs (45 pairs)"
+    },
+    "package_real_data": {
+      "dataset": "Paragi2022 mouse colon, 2604 cells x 13514 genes",
+      "pairs": 91307341,
+      "ESSs": "0.000e+00, 0 NaN-pattern mismatches",
+      "EPs": "0.000e+00, 0 NaN-pattern mismatches",
+      "timing_s": {
+        "ESFS2": 545.7,
+        "v3": 516.9
+      }
+    },
+    "es_ccf_es_fmg": {
+      "es_ccf_s": 111.1,
+      "clusters": 50,
+      "genes": 50,
+      "note": "closed-form independence point for the cumulative-union pairs. THIS GATE IS TIMING AND COMPLETION ONLY -- it carries no correctness metric. The closed form's correctness is gated separately under `es_ccf_closed_form`; ES_CCF's OUTPUT has still not been compared against ESFS2's on the same data."
+    },
+    "array_gpu_path": {
+      "vs_numba_same_package": "max 8.16e-07 (ESS 7.5e-07, SG 8.2e-07), 0 NaN mismatches",
+      "note": "exercised on CPU by passing a numpy ALIAS module as `xp_mod`, so `xp_mod is np` is False and the array branch runs. The residual is float32 array arithmetic against the kernel's float64 scalars -- a pre-existing two-path property of v2, not introduced here. NOT exercised on an actual Metal/CUDA device: none available in this sandbox. A direct v3-vs-ESFS2 array comparison was NOT completed -- ESFS2's `calc_ESSs_vec` returns a 7-tuple with a different order and the index mapping was not resolved."
+    },
+    "es_ccf_closed_form": {
+      "direct_max_rel": 1.7387851439019077e-15,
+      "inverse_max_rel": 1.2953182332708207e-15,
+      "monte_carlo_z": 0.9745838881380631,
+      "negative_control_detected": true,
+      "record": "escc_closed_form_v3.json",
+      "note": "checks the CLOSED FORM used by identify_max_ESSs_vec against es_null.null_mean_stack on explicitly-built union columns. The earlier verification of this identity was performed on the ESFS2 build's mean-AND-variance form; this is the first time it has been checked for v3's mean-only form, and the comment in ESFS.py claimed it before this run existed."
+    },
+    "backend_dtype_audit": {
+      "question": "Does the float64 _exact_column_sums change break the MLX/Metal path?",
+      "answer_mlx": "NO -- MLX never sees these arrays. `use_mlx()` sets `backend.xp = np`, `using_gpu = False`, `using_mlx = True` (backend.py). MLX is used ONLY for the custom Metal overlaps kernel `overlaps_and_inverse_mlx`, which takes the two scipy CSC matrices and casts their `.data` to float32 itself. `arr_mod = np if not USING_GPU else xp`, so under MLX every array operation is NumPy and float64 is fine there.",
+      "metal_float64_constraint": "CONFIRMED, and the package already encodes it: backend_mlx.py raises `float64 is not supported on Metal GPUs (Apple Silicon)` when `use_float64` is requested, and the Metal kernel is compiled with `float` vs `double` accordingly. So the user's recollection is correct -- it just does not apply to the arrays this change touches.",
+      "regression_found_and_fixed": {
+        "where": "calc_es_metrics_vec, the fixed-feature marginals",
+        "what": "v2 produced an `xp` (CuPy) array here under USING_GPU via `fixed_features.sum(axis=0).flatten()`. My rewrite replaced the whole if/else with a single `_exact_column_sums` call and DROPPED that branch, so on a CUDA backend a NumPy float64 vector would have flowed into CuPy arithmetic. ESFS2 keeps the cast; I did not. Restored: `if USING_GPU: fixed_features_cardinality = xp.asarray(fixed_features_cardinality)`.",
+        "affected_backends": "CUDA/CuPy only -- not CPU, not MLX",
+        "surfaced_by": "user question about MLX dtypes"
+      },
+      "other_sites": "parallel_calc_es_matrices already had its `if USING_GPU: xp.asarray(...)` and was untouched; the two identify_max_ESSs_vec sites are on the CPU-only numba ES_CCF path, where v2 also used NumPy.",
+      "cpu_regate_after_fix": "binary and continuous both 0.000e+00 on all four matrices",
+      "not_executed": "Neither the MLX nor the CUDA path was RUN: no Metal device in this sandbox (mlx 0.32.1 imports but every op raises `[metal::load_device] No Metal device available`) and no NVIDIA GPU. Both are verified by reading the backend wiring, not by execution."
+    },
+    "performance": {
+      "measurement": "2604 cells x 4000 genes, all 16 cores, CPU, same numba cache",
+      "v2_memory_optimised_s": 14.5,
+      "v3_s": 168.7,
+      "ratio": 11.6,
+      "attribution": {
+        "null_block_pct": 7.7,
+        "prepare_exact_stats_pct": 0.0,
+        "metric_loop_pct": 92.3,
+        "method": "800 genes, use_cores=1 so the counters are in-process"
+      },
+      "cause": "NOT the independence-point precompute (7.7%) and NOT MLX or the branch. Per (pair x curve) v3 evaluates the entropy function about 5 times via `_ce_at` and 3 times via `_min_e_at`, where v2 evaluated one CE and one min_E inline. On top of that `_reanchored_sorting` and `_epre` each INDEPENDENTLY recompute x_ref, ref_E, min_E, ce_end and SD -- verified statically. All the helpers are @njit(inline='always'), so this is arithmetic volume, not call overhead.",
+      "inherited": "This cost came with the theory correction, not with the v3 port: on the full colon data ESFS2 took 545.7 s and v3 516.9 s. v2 was never timed against them until now, which is why this was not caught earlier -- I compared v3 to ESFS2 and reported the two as comparable without a v2 baseline.",
+      "optimisation_available": "Fuse the two composites so the shared anchor quantities are computed once per pair-curve. Not attempted; any such change must be gated on the existing bit-identity tests.",
+      "not_measured": "No MLX timing -- no Metal device here. The user's numbers are the only MLX data.",
+      "fusion": {
+        "change": "`_reanchored_sorting` and `_epre` merged into `_curve_metrics`, which also absorbs the kernel's own CE NaN guard. The anchor geometry (x_ref, SD, endpoint, min_E, ref_E, ce_end) is derived ONCE instead of three times: 3 `_ce_at` + 1 `_min_e_at` per pair and curve, down from 5 + 2. The scalar `_reanchored_sorting` and `_epre` are removed; the `_vec` twins on the array path are unchanged.",
+        "bit_identity": {
+          "synthetic": "binary and continuous both 0.000e+00 on ESSs, EPs, SWs, SGs",
+          "real_data": "mouse colon 91,307,341 pairs: ESSs and EPs both 0.000e+00, 0 NaN-pattern mismatches"
+        },
+        "timings_s": {
+          "subset_4000_genes_16_cores": {
+            "v2": 14.5,
+            "v3_before": 168.7,
+            "v3_after": 70.4
+          },
+          "subset_800_genes_1_core": {
+            "v3_before": 143.0,
+            "v3_after": 48.3
+          },
+          "full_colon": {
+            "v2": 74.9,
+            "v3_before": 516.9,
+            "v3_after": 424.9
+          },
+          "es_ccf": {
+            "before": 111.1,
+            "after": 28.4
+          }
+        },
+        "remaining_gap": {
+          "v3_over_v2_full_colon": 5.7,
+          "independence_point_s": 263.4,
+          "independence_point_pct": 62.0,
+          "metric_loop_s": 161.5,
+          "metric_loop_pct": 38.0,
+          "note": "At full scale the independence point is now 62% of the call -- 263.4 s to build the (2, 13514, 13514) stack. That is computation v2 never did at all, demanded by the theory. The metric loop is 161.5 s against v2's whole 74.9 s, consistent with 3 `_ce_at` + 1 `_min_e_at` per pair-curve versus v2's 1 + 1."
+        },
+        "refuted": "Tried to drop one further `_ce_at` by reusing `min_E` for `ce_end`: REFUTED. Over 200,000 random configurations max |CE(endpoint) - min_E| = 2.772e-01, so they are different quantities and the substitution would change results.",
+        "array_path": {
+          "change": "`_reanchored_sorting_vec` and `_epre_vec` merged into `_curve_metrics_vec`. On this path each duplicated quantity is a FULL ARRAY PASS through `_wbe_vec`: 12 weighted-entropy passes per curve, down to 6. Both `_vec` twins removed.",
+          "why_it_matters": "This is the path MLX and CuPy take. `use_mlx()` leaves `USING_GPU` False, so `arr_mod` is NumPy and the metric arithmetic runs HERE, not in the numba kernel -- the scalar fusion did nothing for an MLX user.",
+          "bit_identity": "0.000e+00 on ESS, D_EP, O_EP, SW and SG against a pre-fusion snapshot of the same array-path call, 0 NaN-pattern mismatches",
+          "array_vs_numba_unchanged": {
+            "ESS": 7.531e-07,
+            "EP": 6.095e-09,
+            "SW": 2.941e-08,
+            "SG": 8.164e-07,
+            "note": "was 8.16e-07 before either fusion"
+          },
+          "timing_s": {
+            "before_400x400": 0.15,
+            "after_400x400": 0.1,
+            "after_1200x1200": 1.19
+          }
+        },
+        "refuted_symmetry": "Tried to halve the independence-point cost by exploiting x_ind(A,B) == x_ind(B,A) -- true mathematically since x_ind = (1/n) sum_{i,j} min(u_i, v_j) and min is symmetric. REFUTED as an exact optimisation: the DIRECT leg is bit-symmetric on continuous and binary data (0.000e+00) but only 5.68e-14 on sparse data, and the INVERSE leg is NOT symmetric at all (max deviation 33.4 / 52.0 / 465.0 on the three families) because it complements one side only. At best this would recover a quarter of the cost, and not bit-identically.",
+        "remaining": "The independence point is now the dominant cost and is CPU-only -- an even larger share under MLX, where the metric path is Metal-accelerated and this is not. The real remedy on Apple silicon is a Metal kernel for the null mean, mirroring the existing `overlaps_and_inverse_mlx`. NOT attempted: there is no Metal device in this sandbox, so it could not be tested, and shipping untested GPU numerics is the failure mode already flagged for the MLX path."
+      }
+    }
+  },
+  "changes": {
+    "new_module": {
+      "file": "es_null.py",
+      "lines": 287,
+      "what": "the independence point x_ind: exact first moment of the permutation distribution of sum_i min(u_i, v_pi(i)). Mean only."
+    },
+    "lifted": {
+      "functions": [
+        "_wbe_vec",
+        "_ce_at_vec",
+        "_min_e_at_vec",
+        "_ce_at",
+        "_min_e_at",
+        "_tv_path",
+        "_reanchored_sorting",
+        "_epre",
+        "_tv_path_vec",
+        "_reanchored_sorting_vec",
+        "_epre_vec"
+      ],
+      "note": "_ce_at / _min_e_at are pure refactors: verified bit-identical to v2's own inline CE and min_E blocks over 4000 random inputs, all 4 curves, both sort directions."
+    },
+    "per_curve_block": "rewritten in all three maths copies: _calc_ess_numba, _fused_overlap_ess_numba, common_ES_metrics_batched",
+    "removed": [
+      "SD tipping at max_ent_x",
+      "SW = (ind_E - min_E)/ind_E",
+      "SG = (ind_E - CE)/(ind_E - min_E)",
+      "ind_ent = ind_E/|edge - apex| and ind_X_1 / ind_X1",
+      "the ESS == 1 -> EP = 0 override (both the scalar form and the array-path `all_ESSs == 1` masking)",
+      "the compute-apex-then-overwrite layering ESFS2 carried"
+    ],
+    "kept": [
+      "max_ent_options / apex_x -- still the LANDMARK `_tv_path` routes over, and ind_E = CE(apex) is the peak height in the SW denominator on that branch"
+    ],
+    "plumbing": "null_mean threaded through calc_es_metrics_vec, calc_ESSs_chunked (with per-chunk slicing), calc_ESSs_vec, both numba kernels and identify_max_ESSs_vec",
+    "es_ccf": "closed-form independence point, ~18 lines, no null machinery",
+    "precision_fix": {
+      "what": "_exact_column_sums ported from ESFS2; 4 call sites",
+      "why": "NOT part of the anchoring. v2 takes column sums with scipy's `.sum(axis=0)` on a float32 layer, which accumulates in float32 and loses ~1e-6 relative; that propagates through RFm/QFm into SW. Without this v3 agreed with ESFS2 only to 9.1e-07 on SW -- a residual that PERSISTED under float64 storage, which is what showed it was arithmetic rather than storage. With it, bit-exact.",
+      "separable": true
+    },
+    "files_touched": [
+      "ESFS.py (modified)",
+      "es_null.py (new)"
+    ],
+    "files_untouched": [
+      "backend.py",
+      "backend_mlx.py",
+      "plotting.py",
+      "__init__.py"
+    ]
+  },
+  "open_items": [
+    "The array/GPU path is verified against v3's own numba path and by construction, but has not been run on a Metal or CUDA device, and has not been compared directly to ESFS2's array path.",
+    "ESFS2's raw kernels still default to anchor_code=0 (apex); v3 has no anchor switch at all, so this cannot arise in v3.",
+    "The CUDA and MLX paths have not been executed on real devices. The MLX conclusion rests on `use_mlx()` setting xp=np and MLX being confined to the overlaps kernel; the CUDA fix restores v2's own cast but is unrun.",
+    "Unexplained: the user's v2 progress bar is bare with `it/s`, but every branch carrying the MLX backend (only `memory_optimised`) uses `desc='Processing features', unit='genes'`. `main` and `speedup` have the bare bar but NO MLX backend. Which build their v2 is has not been established.",
+    "v3 remains 5.7x slower than v2 on the full colon data (424.9 s vs 74.9 s). 62% of that is the independence-point stack, which v2 does not compute. Not yet optimised; it is `@njit(parallel=True)` over the fixed features."
+  ],
+  "phase2_optimisation": {
+    "summary": "Galloping search replaces per-value binary search in es_null._row_T1. Bit-identical; the independence point stops dominating a v3 run.",
+    "change": {
+      "file": "src/esfs/es_null.py",
+      "function": "_row_T1",
+      "before": "_ss_right binary search over the whole of v, once per u value: O(m_u log m_v)",
+      "after": "galloping search from the previous k (monotone because u is sorted ascending), then _ss_right on the bracket: O(m_u log gap)",
+      "why_bit_identical": "k is an integer index; any correct search returns the same integer. Same float64 terms, same order, same count. No FP op added, removed or reordered.",
+      "also_considered": "plain two-pointer merge: 9.1x but degrades when m_u << m_v; galloping 9.9x and robust"
+    },
+    "timings_full_colon_2604x13514_91307341_pairs": {
+      "machine": "Apple M3 Max, 16 cores, CPU backend",
+      "v3_before_s": 416.4,
+      "v3_after_s": 129.7,
+      "speedup": 3.21,
+      "ESFS2_reference_same_machine_s": 532.7,
+      "brief_recorded_v3_s": 424.9,
+      "note": "416.4 vs the brief's 424.9 shows the machines are comparable, so the brief's 62%/38% attribution carries over. v3/v2 gap 5.67x -> 1.73x."
+    },
+    "timings_subset_4000_genes": {
+      "cpu_before_s": 64.73,
+      "cpu_after_s": 37.69,
+      "cpu_null_block_before_s": 31.06,
+      "cpu_null_block_after_s": 3.86,
+      "mlx_before_s": 41.88,
+      "mlx_after_s": 13.26,
+      "mlx_null_block_before_s": 31.29,
+      "mlx_null_block_after_s": 3.26
+    },
+    "gates": {
+      "gate_colon_vs_ESFS2": {
+        "ESSs": "0.000e+00",
+        "EPs": "0.000e+00",
+        "nan_pattern_mismatches": 0,
+        "matrix_entries": 182628196,
+        "unique_pairs": 91307341,
+        "module_assertion": "passed, distinct builds"
+      },
+      "gate_synthetic": {
+        "binary": "0.000e+00 on ESSs/EPs/SWs/SGs",
+        "continuous": "0.000e+00 on ESSs/EPs/SWs/SGs"
+      },
+      "gate_null_mean": {
+        "cases": 7,
+        "result": "0.000e+00",
+        "families": [
+          "binary",
+          "binary_mixed_density",
+          "continuous_beta",
+          "continuous_heavy_ties",
+          "skewed_nnz",
+          "edge",
+          "colon_slice_800"
+        ]
+      }
+    }
+  },
+  "phase2_cuda": {
+    "status": "IMPLEMENTED AND GATED. First execution of any GPU path in this project.",
+    "hardware": "NVIDIA A100-SXM4-80GB on Nemo partition ga100, CUDA runtime 12.9, driver 560.28.03",
+    "file": "src/esfs/backend_cuda.py; wired into ESFS._null_block under USING_GPU",
+    "exactness": {
+      "gate": "optimisation/nemo/gate_cuda_null.py",
+      "result": "0.000e+00 on 7/7 cases",
+      "largest_case": "colon 4000 genes, (2,4000,4000)",
+      "how": "one thread per pair, sequential float64 accumulation, no cross-thread reduction, no atomics -- summation order preserved"
+    },
+    "speed": {
+      "colon_4000_genes_cpu_s": 8.139,
+      "colon_4000_genes_gpu_s": 0.246,
+      "speedup": 33.1
+    },
+    "fmad_finding": {
+      "question": "what does -fmad=false cost?",
+      "cost_percent": -0.2,
+      "measurement": "A100, 4000-gene colon slice, best-of-5: 0.2356s unfused vs 0.2360s fused",
+      "unexpected": "the FUSED build was ALSO bit-identical (0.000e+00), so nvcc did not in fact contract this expression. The flag was not load-bearing on this data.",
+      "decision": "keep -fmad=false anyway: it is free, and relying on an optimiser's choice not to contract is not a guarantee across compiler versions or architectures."
+    }
+  },
+  "phase2_backend_consistency": {
+    "finding": "ensure_symmetric (ESFS.py) combined the same computed values with DIFFERENT formulas per backend: nanmaximum(arr, arr.T) on CPU/MLX, (arr + arr.T)/2 on CUDA. nanmaximum HEALS a one-sided NaN; the mean PROPAGATES it. Since EP carries its significance decision in whether it is NaN, the backend choice changed a result, not just its last bits.",
+    "fix": "all backends now use the CPU formula, nanmaximum. CPU and MLX already took that branch so their outputs are unchanged -- the 0.000e+00 gates staying at zero is the regression test.",
+    "verified_on_device": "optimisation/nemo/verify_symmetric.py on A100: CPU and CUDA identical (39910 finite, 86 NaN, symmetric both). Confirms nanmaximum's in-place masked writes to the aliased transposed view behave the same under CuPy.",
+    "audit": "this was the ONLY backend-conditional numeric divergence. All 17 other USING_GPU/USING_MLX branches in ESFS.py are plumbing (device transfers, memory pools, thread counts, sparse conversion, an integer put_along_axis workaround)."
+  },
+  "phase2_mlx_divergence": {
+    "question": "Are the MLX-vs-CPU differences ordinary float error, or something more?",
+    "answer": "Both, and they are separable. The ESS difference is float error. The EP NaN difference is a defect: a degeneracy guard that does not function at float32.",
+    "measurements_1200_genes_colon": {
+      "cpu_f32_vs_cpu_f64": {
+        "ESSs": 1.488e-08,
+        "EPs": 1.17e-07,
+        "nan_mismatch": 0
+      },
+      "cpu_vs_mlx_f32": {
+        "ESSs": 0.0001975,
+        "EPs": 0.208,
+        "nan_mismatch": 343
+      },
+      "note": "identical against cpu_f32 and cpu_f64, so backend.dtype is not the driver"
+    },
+    "part_1_ordinary_float_error": {
+      "what": "ESS divergence",
+      "cause": "backend_mlx.overlaps_and_inverse_mlx accumulates sum_i min(u_i,v_i) in float32 over up to 2604 terms; the CPU kernel accumulates in float64",
+      "measured_overlap_error": {
+        "max_abs": 0.0082005,
+        "median_abs": 5.1409e-07,
+        "max_rel": 1.245e-05,
+        "typical_overlap_magnitude": 79.7
+      },
+      "proof": "substituting an exact float64 overlap into the MLX path collapses the ESS difference from 1.424e-04 to 7.749e-07, i.e. back to the known array-vs-numba residual"
+    },
+    "part_2_structural_defect": {
+      "what": "EP NaN-pattern divergence -- NOT float error",
+      "evidence_it_is_not_precision": "substituting float64 overlaps left it unchanged (189 -> 188). Re-run in a controlled harness with upcast=True (float64 throughout): 0 mismatches on both synthetic and real colon data. With upcast=False (the package default): 189 mismatches.",
+      "mechanism": [
+        "At a perfect sort ESS == 1, the observed overlap x equals the domain endpoint exactly, so D_len = |x - endpoint| = 0; and when RFm == QFm, O_len = O_min = 0 as well. EP is therefore genuinely UNDEFINED, and the numba path correctly returns NaN.",
+        "The guard that detects this is min_run = _EPRE_MIN_RUN_FRAC * (max_ov - min_ov) with _EPRE_MIN_RUN_FRAC = 1e-12 (ESFS.py). For these data min_run ~ 6.0e-10.",
+        "The float32 ULP at an overlap of ~100 is 7.63e-06 -- about 1.3e+04 times LARGER than min_run. The guard is sized for float64 and cannot function at float32.",
+        "On the array path with upcast=False the overlap is accumulated in float32, so x no longer equals endpoint exactly. D_len becomes a tiny non-zero value that clears the guard, and EP is computed as a ratio with a meaningless near-zero denominator."
+      ],
+      "result": "a finite EP fabricated from rounding noise where the correct answer is undefined; observed range [-2.552e-03, +1.373e-02], i.e. some are POSITIVE and would read as significant",
+      "directionality": "strictly one-way: NaN on numba, finite on the array path; never the reverse (189 of 189)",
+      "scope": {
+        "confirmed_set": "the mismatch set is exactly {pairs with ESS == 1.0 where numba says EP is undefined}; 189 of the 600 such pairs in a 600-gene colon slice",
+        "presents_as_diagonal_only": "on the colon data the only perfect-sort pairs are gene-vs-itself, so all 189 lie on the diagonal and are scientifically inert THERE",
+        "but_not_diagonal_specific": "DEMONSTRATED by construction: duplicating an affected gene into a second column reproduces the divergence off-diagonal at cells (2,7) and (7,2) -- numba NaN, array -1.4890e-03. Two genes with identical expression is a realistic biological case.",
+        "why_only_189_of_600": "the float32 accumulation error must exceed min_run; for genes with few or small non-zeros the float32 sum is exact and D_len stays exactly 0"
+      },
+      "affected_configuration": "the ARRAY path at float32 -- i.e. the MLX and CUDA backends at the package DEFAULT, since backend.configure(gpu=True, upcast=False) runs at import. The CPU numba path is correct at both precisions.",
+      "theory_link": "v3 deliberately removed v2's 'ESS == 1 -> EP = 0' override (see changes.removed), so the perfect-sort case now rests entirely on this degeneracy guard.",
+      "not_covered_by_existing_gates": "v3_verification records array-vs-numba at 8.16e-07 with 0 NaN mismatches, but gate_array_path.py compares ESS/D/O/SW/SG and NOT EPs, so the EP NaN pattern was never gated.",
+      "status": "REPORTED, NOT FIXED -- what EP should be at a perfect sort is a theory decision for Arthur, not an optimisation change."
+    }
+  },
+  "phase2_ep_at_perfect_sort": {
+    "status": "IMPLEMENTED AND GATED. Deliberate theory change, agreed with Arthur.",
+    "change": "EP at a perfect sort is now +Inf, not NaN.",
+    "justification_is_a_limit_not_a_convention": {
+      "claim": "EP does not merely become undefined at a perfect sort -- it DIVERGES to +Inf, logarithmically.",
+      "derivation": "At the SD=+1 boundary with RFm = QFm: D = 0 and O = O_min + D = 0, so EP_O = CE/O is 0/0 exactly at the boundary. Taking the limit from inside with eps = |x - endpoint|: O(x) = eps, and CE(x) ~ -eps*log(eps) because the surviving _wbe term is a -p*log(p) with p -> 0. Hence CE/O ~ -log(eps) -> +Inf, and ind_ent is finite, so EP -> +Inf.",
+      "numerical_confirmation_ESE1_N1000_RFm_QFm_200": {
+        "eps_1e-1": 0.0186,
+        "eps_1e-2": 0.0232,
+        "eps_1e-3": 0.0278,
+        "eps_1e-4": 0.0324,
+        "eps_1e-6": 0.0416,
+        "eps_1e-8": 0.0508,
+        "eps_1e-10": 0.06
+      },
+      "reading": "constant increment (~0.0046) per decade of eps -- the signature of -log(eps)"
+    },
+    "consequence_of_logarithmic_divergence": "The divergence is only logarithmic, so no attainable eps ever makes EP LOOK large (at eps=1e-10 it is still 0.06). The perfect-sort case therefore cannot be detected by testing the size of EP -- it must be caught from the geometry, before the division.",
+    "also_required_the_degeneracy_guard_to_be_fixed": {
+      "problem": "_EPRE_MIN_RUN_FRAC = 1e-12 is a float64-sized tolerance (~1e-9 absolute) while one float32 ULP at a typical overlap is ~7.6e-6. On the float32 array path the guard could not detect a degenerate length at all, so EP was computed from a denominator made of rounding noise -- fabricating finite EPs in [-2.6e-03, +1.4e-02], some positive and therefore reading as significant.",
+      "fix": "precision floor added: min_run = max(_EPRE_MIN_RUN_FRAC * range, _EPRE_ULP_MULT * eps_work * sqrt(Ts) * max_overlap), with _EPRE_ULP_MULT = 8.",
+      "calibration_note": "the floor MUST scale with the overlap magnitude, not just the sample count: x is a sequential sum whose float32 error grows as sqrt(Ts)*eps*S with S the magnitude of the sum. A floor flat in S was measured to fix only 148 of 189 cells -- it caught sparse genes and missed dense ones.",
+      "eps_work_is_NOT_backend_dtype": "backend.dtype is the STORAGE precision of the outputs, not the precision the overlap was summed in. _fused_overlap_ess_numba sums into a plain Python float inside njit, i.e. float64, even when the stored data is float32. Passing it a float32-sized tolerance widened its degeneracy test beyond what it needs and moved REAL EPs: measured as a 7.577e-03 drift from ESFS2 on the colon run, on cells that are not perfect sorts. Each path now receives the epsilon matching how its own overlaps were accumulated."
+    },
+    "knock_on_changes": {
+      "nanmaximum": "used to fold ALL infinities to -inf without regard to sign, which would have silently turned a +Inf (maximal significance) into -inf (maximal insignificance) on every value. It now neutralises only NaN.",
+      "plotting.py": "EP = +Inf is zeroed once, up front, excluding a perfect pair from the ESS weighted average (an Inf weight makes xp.average return NaN for the whole column), from the min_edges graph pruning, and from sig_genes_per_gene. Rationale: perfectly correlated genes are redundant for feature selection."
+    },
+    "gate_full_colon_vs_ESFS2": {
+      "entries": 182628196,
+      "unique_pairs": 91307341,
+      "ESSs": "0.000e+00, 0 NaN-pattern mismatches",
+      "EPs_finite_cells": "0.000e+00",
+      "cells_that_changed_status": 13514,
+      "of_those_at_abs_ESS_equals_1": 13514,
+      "verdict": "PASS -- every finite EP still bit-identical to ESFS2; the ONLY cells that moved are perfect sorts, which now report +Inf instead of NaN"
+    },
+    "gate_synthetic_vs_ESFS2": "ESSs/SWs/SGs 0.000e+00 with 0 status changes; EPs 0.000e+00 on every finite cell with exactly 10 status changes, all at |ESS| == 1",
+    "cross_path_agreement": "numba scalar and vectorised array paths now agree on the NaN/Inf pattern at BOTH precisions: 600/600 perfect-sort cells report +Inf, 0 NaN and 0 Inf mismatches at float32 and float64. This closes the EP NaN divergence recorded in phase2_mlx_divergence.",
+    "supersedes": "the gate_colon criterion 'EPs must be 0.000e+00 everywhere' is retired for EPs. The replacement is two-part: every FINITE EP identical to ESFS2, and every cell whose NaN/Inf status changed must be at |ESS| == 1.",
+    "still_open": "on float32 the EP MAGNITUDES still differ between the numba and array paths by up to 2.080e-01, from float32 overlap accumulation. Separate issue, not addressed."
+  },
+  "phase2_stage_c_metric_loop": {
+    "status": "IMPLEMENTED AND GATED (array path). Scalar-path _ce_at duplication NOT attempted.",
+    "1_numba_cache": {
+      "change": "cache=True added to the four @njit(parallel=True) kernels: _overlaps_and_inverse_sparse_f32/f64, _calc_ess_numba, _fused_overlap_ess_numba. The @njit(inline='always') helpers were left alone -- they are inlined into their callers, so a separate cache entry for them is meaningless.",
+      "measured": {
+        "cold_start_s": 32.3,
+        "warm_start_s": 1.2,
+        "saving_per_process_start_s": 31.1
+      },
+      "exactness": "compile-time only; gate_null_mean 7/7 at 0.000e+00 and gate_synthetic 0.000e+00 with 0 status changes on all four matrices"
+    },
+    "2_dead_work_removed_from_calc_ESSs_vec": {
+      "removed": [
+        "D and O (O never read; D only fed O)",
+        "the redundant .astype(float64) on x_ind (null_mean_stack is float64 on every path)",
+        "six redundant .astype(float64) in common_ES_metrics_batched on RFms/RFMs/QFms/QFMs/min_ov/max_ov, all already float64 via _exact_column_sums"
+      ],
+      "measured_effect": "NO measurable speedup on its own (array-path gate 1.15s -> 1.19s, within noise). Reported honestly rather than claimed as a win.",
+      "exactness": "gate_array_path before/after 5/5 at 0.000e+00; full colon gate PASS"
+    },
+    "3_min_E_and_SD_chain_removed": {
+      "what": "the min_E block and the SD parameter were removed from all four ESE*_batched, which in turn killed x_ref, SD_1_mask, SD1_mask and SDs in calc_ESSs_vec -- their only consumer.",
+      "why_it_was_safe": "min_E existed for ONE fallback, CE = where(isnan(CE), min_E, CE). That is unreachable: CE = where(isnan(G1),0,G1) + where(isnan(G2),0,G2), so each addend is NaN-free by construction and the sum can only be NaN via (+inf)+(-inf). A non-NaN infinite addend would need infinite p with a finite non-zero prefactor, which the (RF/Ts)*(p*-log p + q*-log q) form cannot produce.",
+      "empirical_gate": "measured on real colon data over 1,280,000 cells: 0 infinite addends, 0 NaN CE -- the fallback never fired. This was checked BEFORE removal, not assumed.",
+      "cost_it_carried": "42% of the array work in the ESE layer: 16 log passes and ~32 elementwise passes per chunk (min_E was computed unconditionally for both SD branches over the full array, then selected).",
+      "measured_effect": {
+        "array_path_gate_1200x1200_s": {
+          "before": 1.19,
+          "after": 0.96
+        },
+        "mlx_end_to_end_4000_genes_s": {
+          "before": 13.26,
+          "after": 11.89
+        },
+        "mlx_metric_half_s": {
+          "before": 9.99,
+          "after": 8.64
+        }
+      },
+      "exactness": "gate_array_path before/after 5/5 at 0.000e+00 including Inf-pattern match"
+    },
+    "4_compare_py_fixed": "compare.py handled NaN but not Inf, so `Inf - Inf = NaN` surfaced as a spurious FAIL once EP could be +Inf. It now matches NaN and Inf as PATTERNS (sign-sensitive) and excludes both from the magnitude diff.",
+    "not_attempted": "the scalar path's remaining _ce_at duplication (v3 does 3 _ce_at + 1 _min_e_at per pair-curve against v2's 1 + 1). Invasive, touches all three metric implementations, and the plan said not to pre-commit."
+  },
+  "phase2_corrections": {
+    "1_min_E_equals_CE_at_endpoint": {
+      "status": "The brief's refutation is WRONG, but the optimisation it refused is WORTHLESS anyway. Both halves matter: the identity is real theory, the speedup is not.",
+      "brief_claim": "'Reuse min_E for ce_end to drop a third _ce_at. Over 200,000 random configurations max |CE(endpoint) - min_E| = 2.772e-01. Different quantities.'",
+      "why_that_test_was_invalid": "it drew marginals at random. ESFS marginals are MINORITY masses (ms = min(fs, Ts-fs)), so rfm, qfm <= N/2 always, and the RF/QF assignment rule forces rfm <= qfm. Random draws violate both. Constraint-stepping on 200,000 configurations: unconstrained max|d| = 6.57; + RF/QF rule = 6.12; + minority-state bound = 5.00e-15.",
+      "the_identity_is_algebraically_exact": "for all four ESEs and both sort directions under those two constraints. In every case the difference between _ce_at(curve, endpoint) and _min_e_at(curve, SD) is a single _safe_wbe term whose argument is exactly 0 or exactly W, and _safe_wbe returns exactly +/-0.0 there (p=0,q=1 or p=1,q=0 give plogp = 0). Adding +/-0.0 to a float is exact, so the equality is bit-exact and not merely mathematical.",
+      "measured_on_real_data": "colon, 700 genes, 3,920,000 configurations across all 4 curves and both directions: max|d| = 0.000e+00, every cell bit-exact, 0 NaN mismatches.",
+      "numerical_caveat": "bit-exactness is GUARANTEED only for ESE1, ESE2 and ESE4 SD=-1. ESE3 (both directions) and ESE4 SD=+1 build their endpoint by subtracting two large numbers (RFM - QFM, QFM - RFm) where the algebraically identical small-number form is QFm - RFm; only 60,520 of 200,000 such subtractions are bit-exact, so the leftover term's argument lands a few ULPs off 0 or W and the identity degrades to ~5e-15. It was nonetheless exact on all real colon configurations.",
+      "but_the_optimisation_IS_NOT_WORTH_DOING": {
+        "measured_warm_4000_genes_cpu": {
+          "baseline_total_s": [
+            10.12,
+            10.15,
+            10.24
+          ],
+          "baseline_metric_s": [
+            6.83,
+            6.88,
+            6.93
+          ],
+          "ce_end_eq_min_E_total_s": [
+            10.3,
+            10.27
+          ],
+          "ce_end_eq_min_E_metric_s": [
+            6.94,
+            6.93
+          ]
+        },
+        "conclusion": "no saving; marginally slower, inside noise. The entropy evaluations are not the bottleneck in the metric loop. NOT IMPLEMENTED."
+      },
+      "value_retained": "the identity is a THEORY result worth keeping regardless of speed: it is what makes the traversal reading of SW legitimate (min_E is a point ON the curve, so the entropy distance to it is a path length in the same sense TV(x_obs) is). The _min_e_at docstring asserts this and cites a verification key 'min_e_is_ce_at_endpoint' that was never actually recorded in this file. It is now evidenced. Staged for the theory document."
+    },
+    "2_jit_contaminates_first_run_timings": {
+      "problem": "numba cache=True keys on SOURCE, so ANY edit to ESFS.py invalidates it and the next run recompiles. On this machine that is ~26 s at 4000 genes -- roughly 2.5x the entire warm runtime.",
+      "how_it_misled": "comparing a first-run against a first-run reads the difference in COMPILE cost as a difference in RUN cost. It produced a confident but entirely spurious '27% faster' result for the ce_end optimisation during this session (36.19 s vs 26.36 s), which evaporated to nothing once both were measured warm (10.1 s vs 10.3 s).",
+      "measured": {
+        "first_run_after_an_edit_s": [
+          36.19,
+          36.3,
+          37.16,
+          25.8
+        ],
+        "warm_runs_s": [
+          10.04,
+          10.12,
+          10.15,
+          10.24
+        ]
+      },
+      "rule": "ALWAYS discard the first run after any source change. Run twice and take the second, or warm the cache explicitly before timing. The brief's existing note ('expect ~1 minute of silence on the first run') frames this as a UX annoyance; it is a measurement hazard."
+    }
+  },
+  "codetection_vs_coexpression": {
+    "what": "A second ESS/EP computed on the double-zero-removed sample set (cells with >=1 non-zero), alongside the existing all-cells metric. Arthur's terms, quoted in diag/stepwise_canonical_v2.py: 'co-detection indicator' vs 'co-expression indicator'. Session subscripts: ESS_all / ESS_cond.",
+    "status": "Stages 1 and 2 COMPLETE (measurement only). Stage 3 (kernel) NOT started.",
+    "stage1_rescale_vs_no_rescale": {
+      "question": "diag/stepwise_canonical_v2.py rescales each stage separately (Option C). Arthur chose NOT to rescale (Option A: slice the once-scaled full vectors), on the grounds that counts data should not have its values augmented per subset -- and because only Option A admits the closed form. That script recorded Option A's CLIPPING stats but never its ESS/EP. This fills that gap.",
+      "canonical_eight_pi75": {
+        "both_LOW_independent": {
+          "S1_all": 0.2525,
+          "S2_rescale": 0.0011,
+          "S2_no_rescale": -0.0004
+        },
+        "OPPOSITE_ends_independent": {
+          "S1_all": 0.2919,
+          "S2_rescale": 0.001,
+          "S2_no_rescale": 0.0012
+        },
+        "both_LOW_tightly_correlated": {
+          "S1_all": 0.7433,
+          "S2_rescale": 0.5938,
+          "S2_no_rescale": 0.5802
+        },
+        "DISSIMILAR_independent": {
+          "S1_all": 0.2476,
+          "S2_rescale": 0.0015,
+          "S2_no_rescale": 0.0008
+        },
+        "OPPOSITE_ends_anti": {
+          "S1_all": 0.2394,
+          "S2_rescale": -0.1693,
+          "S2_no_rescale": -0.0917
+        },
+        "MUTUALLY_EXCLUSIVE": {
+          "S1_all": -0.0347,
+          "S2_rescale": -0.6213,
+          "S2_no_rescale": -0.6497
+        },
+        "MATCHED_Beta1_8_anti": {
+          "S1_all": 0.0988,
+          "S2_rescale": -0.151,
+          "S2_no_rescale": -0.3269
+        },
+        "MATCHED_Beta2_2_anti": {
+          "S1_all": 0.2919,
+          "S2_rescale": -0.4425,
+          "S2_no_rescale": -0.3145
+        }
+      },
+      "verdict_agreement_rescale_vs_not": "8/8 -- every EP fire/silent call is identical",
+      "max_abs_ESS_difference": 0.1759,
+      "sign_agreement": "7/8; the exception is both_LOW_independent (+0.0011 vs -0.0004), both indistinguishable from zero",
+      "clipping_cost": {
+        "frac_pinned_at_1_no_rescale": 0.1,
+        "frac_pinned_at_1_rescale": 0.025,
+        "note": "uniform across all eight cases, matching the script's own scaling_alternative_A record"
+      },
+      "conclusion": "Not rescaling is safe for every QUALITATIVE claim in the figure, including all four sign flips. Effect-size MAGNITUDES move by up to 0.18, so a quoted conditioned ESS value depends on the convention at the second decimal place."
+    },
+    "stage2_null_calibration": {
+      "design": "N = 2604, 40 reps per cell, scaled ONCE on the full vectors then sliced. ESS/EP from the shipped kernel fed pre-scaled values directly (bypassing create_scaled_matrix); cross-checked against the diag reference compute_all_metrics to 2e-10.",
+      "columns": "EP_all fire rate | EP_cond fire rate | (EP_cond>0 AND ESS_cond>0) fire rate | ESS_all mean+/-sd | ESS_cond mean+/-sd | singleton fraction",
+      "independent": {
+        "0.05_0.05": [
+          0.02,
+          0.98,
+          0.0,
+          -0.0003,
+          -0.354,
+          0.98
+        ],
+        "0.05_0.35": [
+          0.0,
+          0.0,
+          0.0,
+          -0.0,
+          -0.0447,
+          0.95
+        ],
+        "0.15_0.15": [
+          0.02,
+          0.0,
+          0.0,
+          -0.0,
+          -0.1383,
+          0.92
+        ],
+        "0.15_0.60": [
+          0.0,
+          0.0,
+          0.0,
+          0.0002,
+          -0.0247,
+          0.86
+        ],
+        "0.35_0.35": [
+          0.05,
+          0.0,
+          0.0,
+          -0.0005,
+          -0.0683,
+          0.79
+        ],
+        "0.60_0.60": [
+          0.12,
+          0.0,
+          0.0,
+          -0.0004,
+          -0.0302,
+          0.57
+        ]
+      },
+      "mutually_exclusive": {
+        "0.50_0.50": [
+          0.0,
+          0.0,
+          0.0,
+          -0.0842,
+          -0.2145,
+          1.0
+        ]
+      },
+      "detection_only": {
+        "0.25_0.25": [
+          1.0,
+          0.35,
+          0.0,
+          0.2199,
+          -0.0156,
+          0.37
+        ]
+      },
+      "co_expression": {
+        "0.25_0.30": [
+          0.0,
+          0.0,
+          0.0,
+          0.0076,
+          -0.0587,
+          0.84
+        ],
+        "0.60_0.60": [
+          1.0,
+          0.38,
+          0.38,
+          0.0533,
+          0.0104,
+          0.57
+        ]
+      },
+      "finding_1_EP_all_is_well_behaved": "0-5% false positives on independent pairs over most of the grid (12% at 0.60/0.60), and 100% on detection_only -- the cell-type case fires as it should.",
+      "finding_2_EP_cond_alone_FAILS_at_high_sparsity": "at 5%/5% (98% singletons) EP_cond fires on 98% of INDEPENDENT pairs. This corrects an earlier statement in this session that 'EP stayed silent on every independent pair' -- that held for the three settings first sampled and is false in general. Conditioning on (A>0 OR B>0) is selection on a union, i.e. a collider; at 98% singletons the conditioned sample is almost entirely cells where exactly one gene is on, so it genuinely IS anti-associated.",
+      "finding_3_the_sign_filter_fixes_it": {
+        "rule": "require EP_cond > 0 AND ESS_cond > 0 (significant AND co-enriching, not co-avoiding)",
+        "result": "false-positive rate 0% on EVERY null cell including 0.05/0.05, on mutually_exclusive, and on detection_only; the one true co_expression case passes at 38%, unchanged.",
+        "why_it_is_structural_not_a_tuned_threshold": "the collider artefact can only push toward AVOIDANCE (selecting on 'at least one on' over-represents cells where exactly one is on), so every null construction has ESS_cond negative and many sd from zero (0.05/0.05 is -0.354 +/- 0.033, ~10 sd). Genuine co-expression is the only mechanism that pushes positive. The two occupy opposite sides of zero.",
+        "theory_basis": "see the ES_Theory_Staging entry on the ESE x SD grid: SD is a single bit, so 'minority states avoiding' and 'minority states anti-correlating' BOTH land in ESS < 0. The negative half is overloaded; the positive half is not. Restricting to ESS_cond > 0 is the half of the grid that is unambiguous."
+      },
+      "finding_4_power_ceiling": "co_expression at 0.25/0.30 (84% singletons) fires on NOTHING, and at 0.60/0.60 the true-positive rate is 38%, not ~100%. The conditioned metric has low power at realistic single-cell sparsity: it will miss real co-expression more often than it finds it. A sensitivity ceiling, not a validity failure -- and the reason the combination must be BOOST-ONLY, since a gene failing ESS_cond may simply be below the detection floor.",
+      "implication_for_ES_rank_genes": "gate the bonus on (EP_cond > 0 AND ESS_cond > 0), then scale by ESS_cond; never multiply or average the two metrics, which would penalise sparse and cell-type-specific genes for selection alone."
+    }
+  },
+  "avoidance_asymmetry": {
+    "date": "2026-09-15",
+    "writeup": "AVOIDANCE_ASYMMETRY.md",
+    "scripts": "/tmp/esgrid/{flanklaw,perfect,dilution,control,falsepos,anchorfix,cancel,predict}.py",
+    "question": "Why EP cannot certify avoidance; whether the limit is geometric; how co-avoidance, anti-correlation and correlation stratify.",
+    "mechanism": {
+      "edge_tangency": "c(1) = m identically, so EP's D-leg gap g(1) = 0 exactly. Firing requires c'(1) < -1: the fall must be steepest AT the edge.",
+      "mean_slope_bound": "integral of c' over the flank = m - 1 = -SW, so mean slope is exactly -SW < 1. Firing always needs the fall concentrated.",
+      "flank_length_law": "L_avoid/L_cooc = p/(1-p) with p = qfm/Ts. Verified to 3 decimals at 12 densities. Depends on p ALONE, not on the marginal ratio.",
+      "curve_switch_ceiling": "p is a minority fraction so p <= 1/2; the avoidance flank is NEVER longer than the co-occurrence flank.",
+      "perfect_sort_conditions": "min_E == CE(endpoint) => perfect sort iff CE(edge)=0. Co-occurrence: rfm = qfm (any density). Avoidance: rfm + qfm = Ts, i.e. the supports must PARTITION the sample space. Disjoint is not enough; disjoint-and-exhaustive is required."
+    },
+    "measurements": {
+      "perfect_sort": "binary, N=2604: IDENTICAL p=0.05..0.50 -> ESS +1, EP +Inf. EXACT COMPLEMENT p_r=p_q=0.5 -> ESS -1, EP +Inf. COMPLEMENT 0.30/0.70 -> ESS -1, EP +Inf. DISJOINT-not-exhaustive p=0.05/0.20/0.45 -> ESS -0.0132/-0.1007/-0.6196, EP silent at all.",
+      "double_zero_removal": "Leaves rfm, qfm and observed overlap UNCHANGED; shrinks only Ts -> N'. For a disjoint pair N' = |A|+|B| so the supports partition the reduced space exactly => perfect sort. EP_cox = +Inf at every density tested.",
+      "evidence_dilution": "d = (rfm+qfm)/N', = 1 iff binary. Disjoint p=0.20: EP_cox fires 100% at d=1.0000/0.9749/0.9502 and 0% at d<=0.9006. Expression heterogeneity, NOT sparsity, destroys the certificate.",
+      "ep_cox_false_positives": "Genuinely independent Bernoulli pairs, 30 reps: EP_cox FP rate 100% at p=0.05, 70% at p=0.10, 0% at p>=0.15. ESS_cox reaches -0.8605 on EXACTLY independent pairs. Berkson collider.",
+      "anchor_fix": "Berkson enters through one quantity: the naive reduced-space anchor x_ind' = rfm*qfm/N' > x_ind, with observed overlap unchanged. Keeping the UNCONDITIONAL anchor x_ind = rfm*qfm/N gives u_obs exactly 0 at independence and exactly 1 at disjointness at every density. Naive u_obs (0.902/0.810/0.640 at p=0.05/0.10/0.20) tracks the measured FP rate monotonically."
+    },
+    "retractions": [
+      "ESS_cox > 0 sign filter -- discards genuine anti-correlation (Arthur's objection).",
+      "'EP never fires on the anti flank' -- it fires at an exact complement.",
+      "'it's the co-zeros' -- imprecise; it is the shortfall from EXHAUSTIVENESS, and for continuous data evidence dilution is the stronger component.",
+      "SW_cod < 0.05 as a co-avoidance gate -- an (ESE, SD) stratification artefact; m is piecewise constant and jumps at curve switches (Arthur's hypothesis, confirmed).",
+      "EP_cod places the class boundary unaided -- 60% agreement at lambda=0.40; the boundary is ESS_cod ~ 0.",
+      "flank-normalised EP -- fires 100% at rho=0.",
+      "'rare states' density test -- void; two 95%-dense features cannot be disjoint.",
+      "'asymmetry vanishes as RFm/QFm -> 0 so extreme marginals let EP fire' -- RETRACTED. Measured 0% firing at every ratio 1.00 -> 0.02. Minority-mass cancellation is real but is NOT the binding constraint; the flank-length law depends on p alone.",
+      "'EP_cond stayed silent on every independent pair' -- RETRACTED. That was measured on continuous features where dilution suppressed all firing; it read the dilution floor, not calibration. Binary independent pairs give up to 100% FP.",
+      "'breaks above 50% singletons' -- withdrawn; more singletons means genuinely more independent, so that was correct tracking. The accuracy metric was flawed.",
+      "first battery's co-avoidance axis -- void; confounded avoidance with marginal size."
+    ],
+    "literature": {
+      "names": "Two established names, neither information-theoretic: ATTAINABILITY (Frechet-Hoeffding, measure side) and TESTABILITY / minimum attainable p-value (Tarone 1990, test side).",
+      "closest_precedent": "Cougoul et al. 2019 PLOS ONE 14:e0200458 -- 'testability zones', 'partial testability', derived for Fisher exact + phi in sparse binary occurrence data.",
+      "key_refs": [
+        "Pohle, Dimitriadis & Wermuth 2025 arXiv:2403.17580 (phi is 'improper')",
+        "Tarone 1990 Biometrics 46:515",
+        "Church & Hanks 1990 Comput. Linguistics 16:22",
+        "Cole 1949 Ecology 30:411 (branch-specific normalisers)",
+        "Ceglia et al. 2023 Nat Commun 14:4400 (GeneVector)",
+        "Nakajima et al. 2021 NAR 49:e104 (EEI)"
+      ],
+      "do_not_cite_as_precedent": "Legendre & Legendre double-zero problem -- that is similarity-coefficient design between SITES, not detection power. Conflation would be caught.",
+      "do_not_claim": "That ecology establishes segregation is undetectable -- the Diamond/C-score tradition debates type I error and null-model choice. Weiss et al. 2016 ISME J reports the OPPOSITE direction for compositional abundance data.",
+      "distinguish_from": "DISCOVER (Canisius et al. 2016 Genome Biol 17:261) reports the same directional bias but from NULL MISSPECIFICATION under marginal heterogeneity, and says 'alteration frequency is not the dominant factor'. Ours is the attainable range under a CORRECT fixed-margin null. Must be stated explicitly.",
+      "novelty_surviving": "No source states this in conditional-entropy-curve form: the c(u)/slope-1 boundary, L_av/L_co = p/(1-p), the min_E == CE(endpoint) perfect-sort conditions, the |QFm-RFm| decomposition. Frame as an ES-geometry derivation of an established attainability result, not a competing account.",
+      "precision_point": "'driven by the full QFm' is loose -- at minimum overlap both minority masses survive as disagreement mass. Say instead: 'the residual conditional entropy is essentially the full marginal entropy of the conditioned variable'."
+    },
+    "stratification_status": {
+      "boundary": "The co-avoidance / anti-correlation boundary is NOT a threshold on any single score. It is the distinction between a pair that COULD be certified (exhaustive, d ~ 1) and one that structurally cannot (Tarone-untestable). Computable from the margins alone -- geometric, not declared.",
+      "anti_correlation_placement": "Belongs with co-expression (Arthur's position), supported: anti-correlated pairs reach |ESS_cox| up to 1.0 and fire EP_cox; co-avoidant pairs structurally cannot. Separated by TESTABILITY, not by sign.",
+      "package_constraint": "Standing constraint holds: no thresholds or tracking in src/esfs/. Emit ESS_cod, ESS_cox, EP_cod, EP_cox, N'. Testability is derivable from margins by any consumer."
+    },
+    "figures": [
+      "figures/avoidance_asymmetry.png",
+      "figures/ep_line_on_parabola.png",
+      "figures/anchor_berkson.png",
+      "figures/testability_map.png"
+    ],
+    "rule_table": {
+      "Q1_capacity": "Margins only: does the flank admit a positive EP region? A function of (rfm, qfm, Ts) alone, settled before any data is read.",
+      "both_flanks_bounded": "CORRECTION to the earlier claim that only avoidance is bounded. Avoidance testable over 35.4% of the valid (p_r,p_q) plane and fails when SPARSE; co-occurrence testable over 70.9% and fails when the marginals are UNEQUAL (p_r/p_q <~ 0.25).",
+      "two_routes": "Route 1 perfect sort: min_E -> 0 (rfm+qfm -> Ts), EP -> +Inf. Route 2 interior: u* < u_obs <= u_hi with u_hi < 1 STRICTLY. A strictly disjoint pair sits at u_obs = 1 (the tangency), so route 2 is closed to it: at p_r=p_q=0.40 a 90%-avoiding pair FIRES while the strictly disjoint one does not.",
+      "verification": "Binary features (d=1, no dilution). Interior points 24/24 with capacity AND landing. Strictly disjoint 8/15 with capacity alone (WRONG - over-predicts), 15/15 with route1 OR route2.",
+      "route1_caveat": "The SW > 0.85 used in the route-1 check is a convenience stand-in for 'near-perfect sort', NOT a derived boundary. The derived statement is the limit min_E -> 0. A sharp route-1 criterion still needs deriving.",
+      "conditioning_direction": "The literature's 'which variable do you condition' caveat DISSOLVES in ES: ESFS.py:742-747 sets RFm = min(minority masses), QFm = max, so RFm <= QFm always and the conditioned variable is fixed by a strict rule.",
+      "ep_cox_fp_not_new": "CORRECTION: EP_cond firing on independent sparse pairs was ALREADY recorded in diag/NO_RESCALE_AND_SIGN_FILTER.md section 3 (98% at p=0.05, continuous features) earlier in this session. The binary measurements sharpen it; they retract nothing. The claim that the earlier measurement was 'suppressed by dilution' is itself wrong - it fired at 98%. DENSITY drives the FP rate, not dilution."
+    },
+    "mechanism_CORRECTED": {
+      "retraction": "Flank length is NOT the mechanism. rate_ref = ref_E/L_flank is the independence gradient and scales as 1/L, so L enters BOTH sides of every EP comparison and largely cancels. Measured: rate_ref 0.03049 (short avoid flank) vs 0.00160 (long cooc flank) for the same pair.",
+      "operative_quantity": "O_len. EP = max(D_leg, O_leg); at an EDGE the D-leg is undefined (|x-endpoint|=0 fails min_run) so EP is the O-leg alone: CE(edge)/O_len - rate_ref.",
+      "ese_sd_grid": {
+        "ESE1_SD-1": "Ts - rfm - qfm = THE CO-ZERO MASS -> 0 iff supports PARTITION",
+        "ESE1_SD+1": "qfm - rfm (marginal difference) -> 0 iff rfm = qfm",
+        "ESE2_SD-1": "qfm - rfm (marginal difference) -> 0 iff rfm = qfm",
+        "ESE2_SD+1": "qfM - max_ov (majority overhang)",
+        "ESE3_SD-1": "rFM - qfM",
+        "ESE3_SD+1": "rfM - max_ov (majority overhang)",
+        "ESE4_SD-1": "qfM - rfm",
+        "ESE4_SD+1": "rfM - max_ov (majority overhang)",
+        "key": "EXACTLY ONE of eight branches has O_len = the co-zero mass: ESE1 with SD=-1, avoidance between two MINORITY states. That is why it is the hard case and why dropping double zeros fixes it -- the removal subtracts directly from that O_len."
+      },
+      "exact_edge_criterion": "EP(avoidance edge, ESE1) = CE(0)/(Ts-rfm-qfm) - CE(x_ind)*Ts/(rfm*qfm). Verified vs kernel: sign 12/12, values match to |diff| <= 8.67e-19 (mostly exactly 0). Replaces the SW>0.85 stand-in, which was never derived.",
+      "crossing": "Equal marginals: fires once the co-zero fraction falls below 5.96%. For rfm/qfm <= 0.75 it does NOT cross within the reachable range p <= 1/2.",
+      "anchor_fix_narrowed": "x_ind = rfm*qfm/N is the BINARY formula. Continuous features take x_ind from the permutation null mean, so the substitution does not apply: on continuous constructions an independent pair moves from u=+0.466 to u=-0.222, over-correcting rather than landing on 0. A correct fix must recompute the null mean on the reduced space."
+    },
+    "global_vs_local": {
+      "positive_split_WORKS": "block+correlated vs block+independent: both fully co-detected (ESS_cod +0.75 / +0.41, 100% firing), separated by cox at ESS_cox +0.4919 / 100% vs +0.0005 / 25%. Certificate-based, no threshold.",
+      "negative_split_BLOCKED": "Local anti-correlation (ESS_cox -0.3284), co-avoidance (-0.2218) and plain independence (-0.0952) all give negative ESS_cox and ALL fire 0%. They overlap and the ordering is not reliable. Two causes: Berkson displacement inflates all three, and no certificate is available for any of them.",
+      "guidance": "Use the EP_cox certificate for the POSITIVE direction. For the NEGATIVE direction there is currently no certificate, and ESS_cox alone does not separate local anti-correlation from co-avoidance from independence."
+    },
+    "arthur_questions_2026_09_15": {
+      "Q1_closed_form": "NARROWED. Not a new way to compute EP -- the SAME formula O_EPre = CE/O_len - rate_ref with edge values substituted for one configuration (ESE1, SD=-1, x=min_ov). Machine-precision agreement is EXPECTED, not evidence. Value: makes the marginal dependence explicit so the sign can be solved for.",
+      "Q2_avoidance_edge": "A LOCATION, not a threshold: the observed overlap sits AT min_ov, the avoidance end of the flank. For ESE1 that is x = 0.",
+      "Q3_other_branches": "NO analogous removable sample set -- the other O_len are marginal DIFFERENCES (properties of the features), not droppable samples. BUT my first answer was wrong: co-zero removal changes Ts, hence the minority assignment, hence EVERY O_len. Measured on a disjoint pair with unequal marginals (312/572 of 2604): after the drop N'=884, rfm=qfm=312, and O_len(SD+1) -> 0 while O_len(SD-1) = 260. The pair relocates to a perfect minority-with-majority co-occurrence. Kernel confirms cox ESS = -1.0000, EP = +Inf for ALL disjoint binary pairs, equal marginals or not.",
+      "Q4_is_it_a_boundary": "RETRACTED -- an empirical window, not a boundary, and it does NOT generalise. Swept N in {1200,2604,5000} x block in {0.10,0.25,0.45} x rho in {0.5,0.9}: the order anti < avoidant < independent held 6/18. It holds only at rho=0.9 AND block >= 25%. Elsewhere CO-AVOIDANCE IS MORE NEGATIVE than genuine local anti-correlation, so ranking on ESS_cox would promote co-avoidant pairs above co-regulated ones. Also: the 'independent' value is not stable (-0.19 at 10% block to -0.045 at 45%), tracking the singleton fraction = the Berkson magnitude."
+    }
+  },
+  "avoidance_resolution_dind": {
+    "date": "2026-09-15",
+    "writeup": "AVOIDANCE_ASYMMETRY.md sections 8-10",
+    "scripts": "diag/{all_curves_probe,colon_negative_audit,colon_cox_expansion,colon_cox_null,cox_operating_range,external_conditioning,ep_calibration_vs_density,sg_dilution_robust,dind_avoidance,dind_null_calibration,dind_colon,dind_collider_check}.py",
+    "root_cause": "EP uses only the FIRST moment. x_ind is the exact permutation mean and rate_ref is built from it, but nothing in EP knows how far x wanders under permutation. The second moment supplies exactly that.",
+    "resolution": "D_ind = (x_obs - x_ind)/sd_perm, using figures/closed_forms.py:354 moments_ind(u,v) -- EXACT mean and variance of sum min(u_i, v_pi(i)) under uniform permutation, O(n log n), no simulation.",
+    "dead_exports": "es_null.py lists null_moments, NullMoments, pair_moments_exact in __all__ but NONE are defined -- dead exports from when the variance was stripped for speed. The working implementation is in figures/closed_forms.py.",
+    "dilution_robustness": "Block-conditioned, maximally avoiding: D_ind = -36.07 at d=1.00, -33.90 at d=0.74, -27.98 at d=0.60. EP fires 0% at d<=0.92. D_ind at independence: -0.15 even at d=0.60.",
+    "null_calibration": "6000 independent pairs over 20 design cells (N in {800,2604} x 5 marginal combos x binary/diffuse): mean -0.113..+0.079, sd 0.946..1.069, |D|>2 2.3-7.0% (N(0,1): 4.6%), |D|>3 0.0-0.7% (N(0,1): 0.27%). Uniform across marginals, sparsity AND value distribution -- the scale is the pair's own permutation geometry, so NO user threshold is needed.",
+    "real_colon": "20,000 pairs, full space: null mean -0.007 sd 1.005 (textbook N(0,1)); observed D_ind>+3 in 63.76% (null 0.16%), >+10 in 15.61%, max +48.70. But D_ind < -3 in 0.000% -- most negative -2.61, permuted min -3.56. NOT a rarity excuse: synthetic tests show D_ind finds avoidance at -28 where EP fires 0%. This dataset contains no full-space mutual exclusivity, established with a statistic that demonstrably has power.",
+    "CRITICAL_usage_rule": "D_ind MUST NEVER be computed on the union of support. On INDEPENDENT pairs D_ind on the union reads -12.71 to -18.30 with 100% below -5 at every density. Valid only in the FULL space or under conditioning EXTERNAL to the pair (cell-type label). Same directional collider as ESS_cox, so the artefact is always toward false AVOIDANCE.",
+    "SG_complement": "SG (already emitted as Self_SGs) is also dilution-robust: SG=1.0000 for maximal avoidance at every d, SG~0.002 at independence, permutation null ~0.005. SW is the ESS factor that carries the dilution (1.00 -> 0.22 across the same sweep). SG says how far toward the extreme (bounded 0-1); D_ind says how many null SDs (unbounded, calibrated).",
+    "no_package_change_needed": "SG already shipped. D_ind needs the second moment, which exists and is validated in figures/closed_forms.py. 1.27 ms/pair including its own permutation null.",
+    "routes_closed": [
+      "complement curve (ESFS.py:1810 discards the losing curve's EP) -- the two live curves agree to float64 rounding, no discarded certificate",
+      "cox space for the negative direction -- directional collider, 0% excess over permutation at every union band",
+      "external conditioning alone -- collider-free and ESS tracks correctly, but EP still silent; conditioning was never the blocker"
+    ],
+    "open": [
+      "within-cell-type validation needs cluster labels (colon adata.obs is empty; ES_FMG_Chosen_Clusters.npy holds 200 GENE indices, not cell labels)",
+      "cost at scale: 24 min single-threaded for 1.12M pairs, parallelisable",
+      "EP degeneracy when rfm == qfm EXACTLY (O_len == L so O_EPre == 0, sign is float noise, 37-97% spurious firing). Measure-zero for continuous data but a live trap for synthetic binary benchmarks."
+    ],
+    "downstream_split": "D_ind as the global axis, 5 constructions with known ground truth, continuous values: global+local corr D_ind=+57.78, global only +43.11, independent -0.20, CO-AVOIDANT -14.44 (null +0.19) where ESS_cod=-0.0647 and EP fires 0%. The co-avoidance certificate unavailable to EP IS available to D_ind, calibrated, no declared threshold. Local ANTI-correlation still not claimable: cox negative direction is a collider."
+  },
+  "two_arm_ranking": {
+    "date": "2026-09-15",
+    "spec": "Arthur: (1) keep ESS_cod/EP_cod, (2) add ESS_cox/EP_cox as ADDITIONAL evidence, (3) neither arm may contribute when EP>0 is triggered by CO-AVOIDANCE. Combination: additive bonus, gated (cox only ever adds). D_ind kept out of this build.",
+    "avoidance_rule": "ESS < 0, NOT SD == -1. sign(ESS) = sign(SD*cp) exactly because SW and SG are clamped to [0,1]. SD alone fails BOTH ways: a disjoint 20/20 pair is reported on the mM curve with SD=+1 despite being pure avoidance, and a perfectly co-occurring pair has an mM curve with SD=-1. SD is not emitted anyway.",
+    "normalisation_BUG_found_and_fixed": "FIRST IMPLEMENTATION WAS WRONG: it divided the cox arm by its OWN significant-partner count (n_sig_cox) while cod divided by n_sig_cod. A gene co-detected with 14 partners but co-expressed with 1 had its bonus inflated ~14x. Measured: 140 of 222 genes had n_sig_cod > 2*n_sig_cox, and 55 genes ended with a BONUS LARGER THAN the score it was meant to supplement (Eif5b: cod_wt 0.00227, cox_wt 0.02789). FIXED by normalising cox by sig_genes_per_gene (the COD count), so the bonus means 'of the partners this gene is co-detected with, how strongly is it also co-expressed'. Arthur's question -- 'how can you have co-expression evidence with next to no co-detection evidence?' -- is what exposed it; the answer is you cannot, corr(raw_cod, raw_cox) = 0.966.",
+    "effect_of_fix": "rank corr cod-only vs cod+cox went 0.7686 -> 0.9831; bonus as a fraction of total 37.4% -> 25.5%; Eif5b and Cops5 dropped out of the artefactual top 12.",
+    "behaviour_verified": "min cox weight = 0.000000 (adds-never-subtracts holds); 84 of 178 genes get zero bonus and are not penalised (median rank change 0); median |rank change| 2, 90th pct 13, max 28. Promoted: Col5a2 91->63 (52% bonus), Cavin2 69->50 (50%). Demoted genes all have cox weight exactly 0.",
+    "regression": "At ESS_threshold=0.01 the new masking differs from the old in 0 cells -- the refactor is a no-op at the old default. ESS_threshold now defaults to 0.0 per Arthur; on colon that admits 13,162 extra pairs (20.7% of all firing pairs) and gives Spearman 0.8115 vs the old default on the cod arm alone.",
+    "pre_existing_bug_fixed": "ES_rank_genes raised UnboundLocalError on its OWN defaults: rank_sorted_names was assigned only inside 'if known_important_genes is not None' but used unconditionally afterwards. Moved out of the branch.",
+    "cox_source": "diag/cox_reference.py -- closed-form per-pair reference, verified against brute-force subsetting at 5.1e-09. parallel_calc_es_matrices does NOT yet compute cox; the matrices must be placed in adata.varm['<label>_ESSs_cox'] / ['<label>_EPs_cox'] by the caller.",
+    "closed_form": "Dropping co-zero cells: observed overlap, inverse overlap and the masses are UNCHANGED; T1 direct is UNCHANGED so x_ind_cox = T1/N'; T1 inverse loses one SumB per dropped cell so T1inv_cox = T1inv_cod - (N-N')*SumB. Verified to 1.4e-14 / 1.5e-11. BUT Ts -> N' also moves the minority boundary: 13.5% of colon genes flip and 25.3% of pairs stop being both-minority, so RFm/QFm, case_idxs and the ESE selection must be recomputed per pair.",
+    "prior_analyses_correct": "CONFIRMED: every cox measurement this session physically subsetted the arrays, and sample_cardinality = global_scaled_matrix.shape[0], so the whole minority/ESE chain was recomputed from N' automatically. Proved on 5 pairs where a gene flips minority->majority: brute force vs explicit recomputation agree at 0.00e+00.",
+    "outstanding": [
+      "kernel port: wire cox into parallel_calc_es_matrices (reference is 11.9s for 31k pairs, ~7 min for 1.12M)",
+      "Ts becomes PER-PAIR in the cox arm -- the kernel currently assumes a single scalar sample_cardinality",
+      "Arthur to confirm ESS_threshold default 0.0 and whether a 25.5% median bonus is the intended weight"
+    ],
+    "final_parameters": {
+      "ESS_threshold": "0.01 -- historical default RESTORED at Arthur's instruction; he will set it to 0 himself when running. Avoidance is handled by the sign rule independently, so the threshold is now purely a noise floor on POSITIVE effects.",
+      "normalise_by_edges": "NEW, defaults True (historical behaviour). True divides each arm by the gene's significant co-detection edge count ('how strong is the average relationship'); False scores the raw EP-weighted sum ('how much total evidence'), favouring broadly connected genes. Applies to BOTH arms together -- separate denominators were the bug fixed earlier.",
+      "use_coexpression": "defaults True; falls back to the co-detection arm alone when the _cox matrices are absent."
+    },
+    "switch_measured": "Same 132-gene set in all four modes, so the switch does not disturb pruning. min cox weight = 0.00000 in BOTH normalisation modes (adds-never-subtracts holds). norm=True median weight 0.00275, norm=False 0.05833. Spearman between the two modes 0.8385 -- a real difference, so the comparison is informative.",
+    "REGRESSION_PASS": "ES_rank_genes with defaults and no cox arm reproduces the original scoring formula EXACTLY: 159/159 genes, max |difference| = 0.000e+00."
+  },
+  "cox_kernel_port": {
+    "date": "2026-09-15",
+    "what": "parallel_calc_es_matrices(compute_coexpression=True) now computes the co-expression arm in the kernel and saves it under a _cox suffix (Self_ESSs_cox, Self_EPs_cox, Self_SWs_cox, Self_SGs_cox), for whichever metrics are in save_matrices.",
+    "new_code": [
+      "_calc_ess_cox_numba -- njit(parallel, cache) kernel taking a PER-PAIR sample count Nprime instead of a scalar sample_cardinality",
+      "_cox_metrics -- assembles overlaps, Nprime and the static case tables, then runs the kernel"
+    ],
+    "why_per_pair_Ts": "Ts -> N' moves the minority/majority boundary. On colon data 13.5% of genes flip and 25.3% of pairs stop being both-minority, so the minority masses, case index and ESE selection are all re-derived per pair. Reusing the co-detection assignment would evaluate the wrong curve for a quarter of all pairs.",
+    "closed_form_used": "x_ind_cox_direct = T1/N'; x_ind_cox_inverse = (T1inv - (N-N')*SumB)/N'. T1 is recovered from the co-detection null mean (which IS T1/N), so NO second null pass is needed. N' comes from one boolean sparse product (FF>0)^T (GS>0).",
+    "design_choice": "The cox arm RECOMPUTES the overlaps rather than threading them out of the fused co-detection kernel, so the co-detection path stays bit-identical. The duplicated work is paid only when the arm is requested.",
+    "VERIFIED_cod_bit_identical": "ESSs/EPs/SWs/SGs all max|diff| = 0.000e+00 with matching NaN and Inf patterns, compute_coexpression True vs False.",
+    "VERIFIED_cox_vs_reference": "vs diag/cox_reference.py (itself verified against brute-force subsetting at 5.1e-09): ESS_cox max|diff| 6.939e-16, EP_cox 3.020e-14 over 19,900 pairs, non-finite patterns matching (9 vs 9).",
+    "timing_warm": "1500 genes / 1,124,250 pairs: cod 2.87s, cod+cox 4.97s -- the arm costs 2.10s. The python reference would take ~7 min, so ~200x. (First call JIT-compiles; warm best-of-2 only.)",
+    "end_to_end": "1500 genes: matrices 5.1s, 929 genes survive pruning, bonus applied to 572 of 929, min cox weight 0.000000. rank corr cod-only vs cod+cox 0.8315, median |rank change| 90.",
+    "bonus_distribution": "38.4% of genes get no bonus, 51.5% get 0 < cox <= cod, 10.1% get cox > cod (max ratio 2.009). At the PAIR level ESS_cox > ESS_cod in 0.0% of pairs firing positive in both arms -- cox is always the more conservative measurement. Gene-level cox > cod arises because a different SET of pairs survives each mask.",
+    "collider_visible_in_the_data": "Median ESS_cox across all 1,124,250 colon pairs is -0.02538 (negative), against +0.00388 for ESS_cod. That is the union-selection collider pushing the conditioned association negative, exactly as derived. The sign rule in ES_rank_genes is what removes it.",
+    "REVISED_fused_single_pass": "Arthur: recomputing the overlaps for the cox arm is unacceptable -- overlaps are the most expensive step. REWRITTEN: the co-expression metrics are now computed INSIDE _fused_overlap_ess_numba from the same register-resident overlaps. The only extra quantity needed is the pair's support intersection, and the two-pointer merge already visits exactly the cells where both features are non-zero (the ff_row == gs_row branch), so it is ONE integer increment. Per-pair logic extracted into _cox_pair_metrics (njit inline='always'), shared with the array-path kernel that the GPU/MLX route still needs.",
+    "cost_after_revision": "1500 genes / 1,124,250 pairs, 5 INTERLEAVED reps: cox OFF best 2.80s (median 2.82, spread 0.04), cox ON best 2.87s (median 2.89, spread 0.02). The arm costs 0.07s = +3%, down from 2.10s = +73% when it recomputed the overlaps. No regression to the cox-OFF path (2.80s vs 2.87s originally measured).",
+    "default": "compute_coexpression now defaults to TRUE at Arthur's instruction. A default parallel_calc_es_matrices(adata) call writes Self_ESSs, Self_EPs, Self_ESSs_cox, Self_EPs_cox and ES_rank_genes picks the second arm up automatically.",
+    "re_VERIFIED_after_revision": "co-detection arm STILL bit-identical with cox ON: ESSs/EPs/SWs/SGs all max|diff| = 0.000e+00, NaN and Inf patterns matching. cox vs diag/cox_reference.py: ESS 6.939e-16, EP 3.020e-14 over 19,900 pairs."
+  },
+  "umap_two_block_evidence": {
+    "date": "2026-09-15",
+    "proposal": "Arthur: append cod and cox into a RECTANGULAR array so the distance matrix uses both as evidence of neighbourhoods. Structurally sound and implemented as proposed -- (n_top, 2*n_top) -- with one modification.",
+    "scale_check": "No rescaling needed: on the top 300 colon genes the two blocks have sd 0.0822 (cod) and 0.0914 (cox), ratio 1.11 raw and 0.81 after masking. Neither dominates the Euclidean distance.",
+    "modification_applied": "Both blocks are masked by the SAME rule ES_rank_genes scores on (EP>0 and ESS>=0). Reason: 18.2% of raw ESS_cox entries are negative vs 0.1% of ESS_cod, because union conditioning is a one-directional collider. Leaving them in turns a confounded quantity into a distance feature.",
+    "collider_NOT_a_reason_against": "The worry that cox would import a sparsity bias does not hold: cod is EQUALLY driven by detection rate (corr +0.937 vs +0.944). The existing one-block embedding is already largely a detection-rate readout.",
+    "measured_effect": {
+      "masking_is_the_consistent_win": "corr(UMAP, detection rate) 0.896 (original, unmasked) -> 0.612 (cod masked) on top 300.",
+      "cox_changes_fine_structure": "adjusted Rand between cod-only and cod+cox under KMeans k=8: 0.777 (top 200), 0.715 (top 300), 0.620 (top 600) -- the effect GROWS with more genes. Under hdbscan it is 1.000 at top 200/300 (only 2 clusters found, degenerate) and 0.749 at top 600.",
+      "cox_effect_on_sparsity_is_INCONSISTENT": "corr(UMAP, detect) cod -> cod+cox: 0.648 -> 0.259 at top 200 (much better), 0.612 -> 0.706 at top 300 (worse), 0.626 -> 0.646 at top 600 (flat). Not a reliable improvement on that axis; should not be claimed as one."
+    },
+    "parameters": "use_coexpression (default True) appends the cox block; mask_evidence (default True) applies the scoring mask. Both False recovers the original behaviour exactly.",
+    "open": "Whether the finer structure cox introduces is BIOLOGICALLY better is not established -- only that it differs. That needs marker genes or a labelled reference to judge, which this dataset does not carry (adata.obs is empty)."
+  }
+}
