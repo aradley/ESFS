@@ -21,17 +21,19 @@ ESFS identifies a subset of genes in which biological signal consistently outwei
 
 ## ES-GSS: beyond highly variable genes
 
-**The problem with HVG selection:**
+**The limits of HVG selection:**
 
-Highly variable gene (HVG) selection ranks genes by how much their expression varies across cells — a univariate measure. A gene can be highly variable because it is a genuine biological signal, or because it is noisy, sparsely expressed, or affected by technical confounders. HVG selection cannot distinguish between these cases, which is why it can inadvertently include uninformative genes and exclude biologically meaningful ones.
+Highly variable gene (HVG) selection ranks genes by how much their expression varies across cells — a univariate measure. A gene can be highly variable because it is a genuine biological signal, or because it is noisy, sparsely expressed, or affected by technical confounders. A dispersion ranking cannot distinguish between these cases, because it never asks which genes vary *together*. It is a reasonable way to narrow a transcriptome down to a few thousand candidates, but on its own it cannot tell a co-expressed module from unstructured noise.
 
 **How ES-GSS works:**
 
 ES-GSS takes a pairwise approach. For every pair of genes, it computes an Entropy Sort Score (ESS) — an information-theoretic measure of how strongly the expression of one gene predicts the ordering of another, and an Error Potential (EP) - indicating whether the correlation between the 2 genes is significant. Genes that are strongly and consistently predictive of many other genes are ranked highly. Genes whose variation is idiosyncratic or noisy tend to have weak, inconsistent ESS values and rank poorly.
 
-The result is a weighted gene network, where edge weights reflect pairwise information content. Highly connected genes — those that co-vary with many others in a structured way — are the more informative of biological cell state. These are the genes ES-GSS selects.
+The result is a weighted gene network, where edge weights reflect pairwise information content. Highly connected genes — those that co-vary with many others in a structured way — are the more informative of biological cell state.
 
-**In practice:** after running ES-GSS, genes cluster into modules by co-expression pattern. You select the module whose cell UMAP embedding best captures the biological structure you are interested in (distinct cell types, developmental trajectories, spatial gradients, etc.). See the [parameter guide](getting_started.md#parameter-guide) for advice on choosing `Num_Top_Ranked_Genes`.
+That network can be used in two ways. `ES_rank_genes()` turns it into a ranking, scoring each gene by its connectivity. The example workflows instead take a dispersion ranking as their candidate set and use the network to *cluster* those candidates: genes that carry the same information land in the same module, and the modules are what you choose between. Either way, the selection is made on the basis of shared information rather than variance alone.
+
+**In practice:** after running ES-GSS, genes cluster into modules by co-expression pattern. You select the module whose cell UMAP embedding best captures the biological structure you are interested in (distinct cell types, developmental trajectories, spatial gradients, etc.). See the [parameter guide](getting_started.md#parameter-guide) for advice on choosing how many ranked genes to carry into that step.
 
 ---
 

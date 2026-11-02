@@ -41,6 +41,8 @@ adata = esfs.knn_smooth_gene_expression(adata, use_genes=top_genes, knn=30)
 
 Rank genes by their connectivity in a weighted ESS (Entropy Sort Score) network.
 
+**Note:** this is one of two ways to populate `adata.var["ES_Rank"]`, the column that [`plot_top_ranked_genes_UMAP()`](#plot_top_ranked_genes_umap) cuts. The example workflows write that column directly from a dispersion ranking instead, so a gene's `ES_Rank` there is its HVG rank rather than its ESS network rank. Either source works — the function downstream only reads the column.
+
 Genes are first filtered by EP (Error Potential) and ESS thresholds, then genes with too few significant connections (`min_edges`) are iteratively pruned from the network. The remaining genes are ranked by a normalised weighted average of their ESS connections.
 
 ```python

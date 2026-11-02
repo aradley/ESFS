@@ -19,14 +19,14 @@ Full documentation is available in the [`docs/`](docs/) folder:
 
 Standard scRNA-seq workflows rely on two steps that can introduce computational artefacts:
 
-- **Highly variable gene (HVG) selection** — ranks genes by dispersion alone, missing structured co-expression signals and biological patterns shared across gene sets
+- **Highly variable gene (HVG) selection** — ranks genes by dispersion alone, a univariate measure that says nothing about which genes vary *together*
 - **PCA / batch integration** — compresses data into a latent space that can blend biologically distinct signals and distort true biological relationships
 
-ESFS takes a different approach: it works directly in gene expression space, using information theory to identify genes where biological signal outweighs technical noise — without requiring dimensionality reduction or batch correction.
+ESFS works directly in gene expression space, using information theory to identify genes where biological signal outweighs technical noise — without requiring dimensionality reduction or batch correction.
 
 | Challenge | ESFS solution |
 |-----------|---------------|
-| HVG selection ranks genes by dispersion alone, missing co-expression structure | **ES-GSS** — selects genes based on pairwise information content across all gene pairs |
+| A dispersion ranking says nothing about which genes vary *together*, so it cannot separate co-expressed modules from unstructured noise | **ES-GSS** — resolves a candidate gene set into modules by pairwise information content, so you can keep the module that gives the clearest embedding |
 | Fixing a clustering resolution forces a trade-off between over- and under-partitioning | **ES-CCF** — finds the optimal combination of clusters for each individual gene |
 | Differential expression analysis is tied to discrete cluster boundaries | **ES-FMG** — selects N marker genes capturing distinct, non-redundant expression profiles |
 
@@ -36,8 +36,8 @@ For a deeper explanation of how each algorithm works and why, see [Understanding
 
 - ESFS is designed to be used on raw counts matrices or read depth normalised counts matrices. We recommend that users do not apply additional data transformations or regress out potential confounders before running ESFS.
 - The counts matrix you input to ESFS should have only basic quality control sample and gene filtering, such as removing cells with unusually low/high counts and genes expressed in only a small proportion of cells.
-- Do not apply highly variable gene selection before running ESFS — one of the primary purposes of ESFS is to identify a set of informative genes from the larger gene set.
-- The main parameter to change when identifying a set of genes informative of cell state is the `Num_Top_Ranked_Genes` parameter of the `plot_top_ranked_genes_UMAP()` function. We recommend starting at 3000 genes, plotting the cell UMAPs for the resulting gene clusters, and then trying values above or below 3000. You are looking for cell embeddings that improve data interpretability by revealing distinct cellular states with minimised batch effects. See supplemental figure S14 from the manuscript for a visualised example. 
+- The example workflows use a dispersion ranking (scanpy's `highly_variable_genes`) as a pre-filter, and apply ES-GSS to that shortlist rather than to the whole transcriptome. The ranking is computed once, on a copy of the counts taken *before* any normalisation or scaling — `sc.pp.scale` divides each gene by its own standard deviation, which is the quantity the ranking measures, so a ranking computed afterwards measures something else. The full ordering is kept rather than cut to a gene count, so the number of genes carried forward can be changed without recomputing it.
+- The main parameter to vary is how many of those ranked genes reach the gene UMAP — the second argument of `plot_top_ranked_genes_UMAP()`, held in a variable named `N_Top` in both example notebooks. The examples use 750 (human embryo) and 1000 (mouse neural tube), and 750–4000 is a reasonable range to explore. You are looking for cell embeddings that improve data interpretability by revealing distinct cellular states with minimised batch effects. The second parameter worth tuning is that function's `clustering` argument, which decides how the ranked genes are grouped into modules. See supplemental figure S14 from the manuscript for a visualised example.
 - Having identified an optimised gene set and high-resolution embedding, proceed to applying ES-CCF and ES-FMG to identify robust marker genes that characterise distinct and hierarchical cellular populations in your data.
 
 
