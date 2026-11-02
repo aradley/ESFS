@@ -8,7 +8,7 @@ An ESFS analysis generally follows this sequence:
 
 1. **Preprocess** — scale/normalise and filter the expression matrix with `create_scaled_matrix()`
 2. **Calculate ES metrics** — run ES-GSS (Entropy Sorting Gene Set Selection) with `parallel_calc_es_matrices()` to compute pairwise Entropy Sort Scores (ESS) and Error Potentials (EP) for all feature pairs
-3. **Rank genes** — use `ES_rank_genes()` to build a weighted gene network and rank genes by connectivity
+3. **Rank genes** — populate `adata.var["ES_Rank"]`, the ordering the next step cuts. The example workflows rank by dispersion, using scanpy's `highly_variable_genes()` on a copy of the counts taken before normalisation; `ES_rank_genes()` is the alternative, ranking genes by their connectivity in the weighted ESS network
 4. **Visualise** — embed top-ranked genes in UMAP space with `plot_top_ranked_genes_UMAP()` and generate per-cluster cell UMAPs with `get_gene_cluster_cell_UMAPs()`
 5. *(Optional)* **Identify cluster markers** — use ES-CCF (Entropy Sorting Combinatorial Cluster Finder) with `ES_CCF()` to find, for each gene, the combination of clusters that maximises its ESS correlation
 6. *(Optional)* **Find marker gene sets** — use ES-FMG (Entropy Sorting Find Marker Genes) with `ES_FMG()` to select N genes that maximally capture distinct expression patterns
@@ -30,11 +30,13 @@ The datasets used in the example workflows can be downloaded from the [figshare 
 
 ESFS has three main parameters to tune. The defaults below are good starting points for most datasets.
 
-### `Num_Top_Ranked_Genes` — ES-GSS gene selection
+### `top_ranked_genes` — how many ranked genes reach ES-GSS
 
-**Function:** `plot_top_ranked_genes_UMAP(adata, Num_Top_Ranked_Genes=3000)`
+**Function:** `plot_top_ranked_genes_UMAP(adata, top_ranked_genes)`
 
-This controls how many top-ranked genes are passed to the gene clustering step. After clustering, you select the gene cluster whose cell UMAP embedding best captures the biology of interest.
+This controls how many of the top-ranked genes are passed to the gene clustering step. After clustering, you select the gene cluster whose cell UMAP embedding best captures the biology of interest.
+
+Both example notebooks pass this positionally from a variable named `N_Top`, so that is the name you will see when following them.
 
 | If your UMAP looks like... | Try... |
 |----------------------------|--------|
@@ -42,7 +44,7 @@ This controls how many top-ranked genes are passed to the gene clustering step. 
 | Cells cluster primarily by batch/dataset | Decrease — remove noisier genes that carry technical signal |
 | Related cell types are merged or indistinct | Increase — include more genes to resolve finer structure |
 
-Start at **3000** and adjust in steps of ~500–1000. You are looking for embeddings that reveal distinct, biologically meaningful cell states with minimal batch separation. See supplemental figure S14 from the manuscript for a visualised example.
+Start at **1000** and adjust in steps of ~250–500; 750–4000 covers the useful range. The examples settle on 750 for the human embryo and 1000 for the mouse neural tube. You are looking for embeddings that reveal distinct, biologically meaningful cell states with minimal batch separation. See supplemental figure S14 from the manuscript for a visualised example.
 
 ### `N` — number of ES-FMG marker genes
 
