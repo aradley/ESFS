@@ -19,8 +19,6 @@ An ESFS analysis generally follows this sequence:
 |----------|---------|-------------|
 | [Peri-implantation Human Embryo](../Example_Workflows/Peri_implantation_Human_Embryo_Example/Perimplantation_Human_Embryo_Workflow.ipynb) | Human peri-implantation embryo scRNA-seq | Full ESFS pipeline on human embryogenesis data |
 | [Delile 2019 Mouse Neural Tube](../Example_Workflows/Delile2019_Mouse_Neural_Tube/Delile2019_Workflow.ipynb) | Mouse neural tube scRNA-seq (Delile et al. 2019) | Marker gene identification in developing neural tube |
-| [Paragi 2022 Mouse Colon](../Example_Workflows/Paragi2022_Mouse_Colon_Example/Paragi022_Mouse_Colon_Workflow.ipynb) | Mouse colon scRNA-seq (Paragi et al. 2022) | Feature selection in intestinal epithelium |
-| [Ravi 2022 Human Glioblastoma](../Example_Workflows/Ravi2022_Human_Glioblastoma/Ravi_Analysis_Workflow.ipynb) | Human glioblastoma scRNA-seq (Ravi et al. 2022) | Tumour cell characterisation |
 
 ## Datasets
 

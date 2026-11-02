@@ -1,7 +1,7 @@
 [project]
 name = "esfs"
 description = "esfs"
-version = "3.0.0"
+version = "3.0.1"
 authors = [
     { name = "Arthur Radley", email = "arthur_radley@hotmail.co.uk"}
 ]
@@ -11,7 +11,7 @@ dependencies = [
     # Core scientific stack
     "numpy>=1.26",
     "scipy>=1.11,<2.0",
-    "pandas>=2.0,<3.0",
+    "pandas>=2.0,<4.0",
 
     # Visualization
     "matplotlib>=3.7,<4.0",

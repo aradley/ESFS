@@ -21,6 +21,28 @@ xp = backend.xp
 xpsparse = backend.xpsparse
 USING_GPU = backend.using_gpu
 USING_MLX = backend.using_mlx
+
+# Target area, in points squared, for a marker drawn in a figure legend. Scatter points on a
+# dense UMAP are usually s=1-3, which is illegible as a legend swatch; legends are scaled up
+# to this instead so they stay readable whatever marker_size is in use.
+_LEGEND_MARKER_AREA = 55.0
+
+
+def _legend_marker_scale(marker_size: float, target_area: float = _LEGEND_MARKER_AREA) -> float:
+    """markerscale needed to draw legend markers at `target_area` points squared.
+
+    Matplotlib's `markerscale` multiplies a scatter marker's AREA by the square of the
+    value given, not by the value itself, so the scale is the square root of the ratio.
+    """
+    return float(max(1.0, np.sqrt(target_area / max(float(marker_size), 1e-6))))
+
+
+def _legend_columns(n_entries: int, figure_width: float, max_columns: int = 8) -> int:
+    """How many legend columns fit under a panel of this width, without crowding."""
+    by_width = max(2, int(figure_width // 1.9))
+    return int(max(1, min(n_entries, by_width, max_columns)))
+
+
 # Whenever configure() is run, this updates the references
 def _update_module_backend():
     """Update module-level backend references. Called after configure()."""
@@ -656,7 +678,15 @@ def plot_top_ranked_genes_UMAP(
     hdbscan_min_cluster_size: int = 50,
     secondary_features_label: str = "Self",
     random_state: int = 42,
+    EP_threshold: Optional[float] = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    EP_threshold: When set, ESS values whose corresponding Error Potential falls below this
+        threshold are zeroed before the gene UMAP is built, in the same way ES_rank_genes masks
+        the graph it scores. Pass 0.0 to keep only edges with a positive EP. Left as None
+        (the default) the full, unmasked ESS matrix is embedded, which is the previous behaviour.
+        Requires the matching EPs in adata.varm.
+    """
     print(
         "Visualising the ESS graph of the top "
         + str(top_ranked_genes)
@@ -668,6 +698,34 @@ def plot_top_ranked_genes_UMAP(
     masked_ESSs = adata.varm[secondary_features_label + "_ESSs"][
         np.ix_(top_ESS_gene_idxs, top_ESS_gene_idxs)
     ].copy()
+    if EP_threshold is not None:
+        EP_key = secondary_features_label + "_EPs"
+        if EP_key not in adata.varm:
+            raise KeyError(
+                "EP_threshold was set but '" + EP_key + "' is not in adata.varm. Re-run "
+                "parallel_calc_es_matrices with 'EPs' included in save_matrices, or leave "
+                "EP_threshold as None."
+            )
+        masked_EPs = adata.varm[EP_key][
+            np.ix_(top_ESS_gene_idxs, top_ESS_gene_idxs)
+        ].copy()
+        # EP = +Inf marks a perfect relationship, which carries no information for feature
+        # selection; ES_rank_genes zeroes it before thresholding and the same is done here so
+        # both stages mask the graph identically.
+        masked_EPs[np.isinf(masked_EPs)] = 0
+        EP_mask = masked_EPs < EP_threshold
+        masked_ESSs[EP_mask] = 0
+        print(
+            "Masking the ESS graph at EP_threshold = "
+            + str(EP_threshold)
+            + ": "
+            + str(int(EP_mask.sum()))
+            + " of "
+            + str(int(EP_mask.size))
+            + " edges zeroed ("
+            + str(np.round(100 * EP_mask.mean(), 1))
+            + "%)"
+        )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         gene_embedding = umap.UMAP(
@@ -761,7 +819,37 @@ def plot_top_ranked_genes_UMAP(
     #
     plt.xticks([])
     plt.yticks([])
-    plt.legend()
+    #
+    # Legend placed beneath the scatter panel rather than inside it. The default
+    # plt.legend() floats over the data and, with a dozen or more gene clusters, can
+    # cover a sizeable part of the embedding. Here the canvas is extended downwards so
+    # the panel itself keeps its size and the legend sits in the space added below it.
+    fig = plt.gcf()
+    ax = plt.gca()
+    handles, legend_labels = ax.get_legend_handles_labels()
+    if len(handles) > 0:
+        panel_width, panel_height = fig.get_size_inches()
+        n_columns = _legend_columns(len(handles), panel_width)
+        n_rows = int(np.ceil(len(handles) / n_columns))
+        #
+        legend_height = 0.32 * n_rows + 0.18
+        fig.set_size_inches(panel_width, panel_height + legend_height)
+        # Keep the axes the size it was before the canvas grew.
+        fig.subplots_adjust(bottom=(legend_height + 0.35) / (panel_height + legend_height))
+        #
+        fig.legend(
+            handles,
+            legend_labels,
+            loc="lower center",
+            ncol=n_columns,
+            frameon=False,
+            fontsize=10,
+            # Points here are s=7, so the legend swatches are scaled to a legible size.
+            markerscale=_legend_marker_scale(7),
+            columnspacing=1.2,
+            handletextpad=0.4,
+            borderaxespad=0.4,
+        )
     print(
         "This function outputs the 'Top_ESS_Genes', 'Gene_Clust_Labels' and 'Gene_Embedding' objects in case users would like to investigate them further."
     )
@@ -976,19 +1064,27 @@ def plot_gene_cluster_cell_UMAPs(
     figsize: tuple = (18, 10),
     marker_size: int = 3,
     sort_by_value: bool = True,
-    legend_marker_scale: float = 1.0,
+    legend_marker_scale: float | str = "auto",
 ):
     """
     `legend_marker_scale` enlarges the markers in the figure legend WITHOUT changing
     the plotted points. Scatter points usually need to be small (`marker_size`) to
     keep a dense UMAP readable, which leaves the legend swatches too small to see;
-    this scales only the legend. A value of 1.0 is matplotlib's default and leaves
-    the figure exactly as it was, so raise it (5-10 suits `marker_size=3`).
+    this scales only the legend.
+
+    The default "auto" sizes the legend markers to a fixed, legible area regardless of
+    how small `marker_size` is, so the legend stays readable without having to be tuned
+    by hand. Pass a number to override (1.0 is matplotlib's default, i.e. legend markers
+    the same size as the plotted points).
 
     It applies only when `cell_label` names a column of `adata.obs`, because that is
     the branch that draws a legend -- colouring by a gene's expression produces a
     colourbar instead, which has no markers to scale.
     """
+    if legend_marker_scale == "auto":
+        # markerscale multiplies the scatter area `s`, so this targets a constant
+        # on-screen marker area whatever marker_size happens to be.
+        legend_marker_scale = _legend_marker_scale(marker_size)
     num_plots = len(gene_cluster_embeddings)
     nrow = int(np.ceil(num_plots / ncol))
     # Get cluster labels from adata (set by get_gene_cluster_cell_UMAPs)
@@ -1021,17 +1117,31 @@ def plot_gene_cluster_cell_UMAPs(
             ax.set_yticks([])
             ax.set_xlabel("UMAP 1", fontsize=12)
             ax.set_ylabel("UMAP 2", fontsize=12)
-        # Move legend outside the last axis
-        handles, labels = ax.get_legend_handles_labels()
-        fig.legend(
-            handles,
-            labels,
-            loc="center left",
-            bbox_to_anchor=(1.01, 0.5),
-            fontsize=10,
-            markerscale=legend_marker_scale,
-        )
-        plt.tight_layout(rect=[0, 0, 0.85, 1])
+        # Legend beneath the panels. The canvas is extended downwards by the height the
+        # legend needs, so the panels keep the size `figsize` asked for instead of being
+        # squeezed to make room.
+        handles, legend_labels = ax.get_legend_handles_labels()
+        if len(handles) > 0:
+            n_columns = _legend_columns(len(handles), figsize[0])
+            n_legend_rows = int(np.ceil(len(handles) / n_columns))
+            legend_height = 0.30 * n_legend_rows + 0.25
+            fig.set_size_inches(figsize[0], figsize[1] + legend_height)
+            fig.legend(
+                handles,
+                legend_labels,
+                loc="lower center",
+                ncol=n_columns,
+                frameon=False,
+                fontsize=10,
+                markerscale=legend_marker_scale,
+                columnspacing=1.2,
+                handletextpad=0.4,
+                borderaxespad=0.4,
+            )
+            bottom = legend_height / (figsize[1] + legend_height)
+            plt.tight_layout(rect=[0, bottom, 1, 0.96])
+        else:
+            plt.tight_layout(rect=[0, 0, 1, 0.96])
 
     elif cell_label in adata.var.index:
         expression = adata[:, cell_label].X.T

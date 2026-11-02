@@ -42,6 +42,13 @@
 | [`save_umap_model()`](plotting.md#save_umap_model) | Save a fitted UMAP model and gene list to disk |
 | [`load_umap_model()`](plotting.md#load_umap_model) | Load a previously saved UMAP model |
 
+## Saving
+
+| Function | Description |
+|----------|-------------|
+| [`write_h5ad()`](saving.md#write_h5ad) | Save to .h5ad, coercing pandas string dtypes anndata will not write |
+| [`sanitise_string_dtypes()`](saving.md#sanitise_string_dtypes) | Convert nullable pandas string dtypes back to object, in place |
+
 ## Backend configuration
 
 | Function | Description |

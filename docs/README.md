@@ -32,8 +32,6 @@ Worked example notebooks demonstrating the full ESFS pipeline on published singl
 
 - [Peri-implantation Human Embryo](getting_started.md#example-workflows)
 - [Delile 2019 Mouse Neural Tube](getting_started.md#example-workflows)
-- [Paragi 2022 Mouse Colon](getting_started.md#example-workflows)
-- [Ravi 2022 Human Glioblastoma](getting_started.md#example-workflows)
 
 ---
 

@@ -44,3 +44,4 @@ nav:
       - Algorithms: api/algorithms.md
       - Plotting & Analysis: api/plotting.md
       - Backend: api/backend.md
+      - Saving: api/saving.md

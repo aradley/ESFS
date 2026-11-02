@@ -2,7 +2,7 @@
 ESFS - Entropy Sorting Feature Selection
 """
 
-__version__ = "3.0.0"
+__version__ = "3.0.1"
 
 # Backend configuration
 from . import backend as _backend_module
@@ -14,6 +14,8 @@ from .ESFS import (
     parallel_calc_es_matrices,
     ES_CCF,
     ES_FMG,
+    sanitise_string_dtypes,
+    write_h5ad,
 )
 
 # Plotting and analysis functions
@@ -47,6 +49,9 @@ __all__ = [
     "parallel_calc_es_matrices",
     "ES_CCF",
     "ES_FMG",
+    # Saving
+    "sanitise_string_dtypes",
+    "write_h5ad",
     # Plotting/analysis
     "knn_smooth_gene_expression",
     "ES_rank_genes",

@@ -1,8 +1,8 @@
 # ESFS (Entropy Sorting Feature Selection)
 
-[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://github.com/aradley/ESFS)
+[![Version](https://img.shields.io/badge/version-3.0.1-blue.svg)](https://github.com/aradley/ESFS)
 
-**Version 2.0.0**
+**Version 3.0.1**
 
 ESFS is an Entropy Sorting based feature selection package primarily developed for feature selection and marker gene identification in single cell RNA sequencing datasets.
 

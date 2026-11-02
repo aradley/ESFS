@@ -5,6 +5,53 @@ All notable changes to ESFS will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-11-02
+
+### Added
+- `write_h5ad()` and `sanitise_string_dtypes()`. pandas 3 stores text in a nullable
+  `str` dtype that anndata refuses to write, so saving an AnnData object fails with
+  `allow_write_nullable_strings is False`. The dtype is not introduced by anything
+  the user does: pandas re-infers it when an existing `.h5ad` is read back in, so a
+  workflow that loads one and saves it again hits this. Both helpers coerce the
+  dtype back to object, which — unlike toggling the anndata setting — keeps the
+  written file readable by older anndata.
+- `random_state` and `max_swaps` arguments to `ES_FMG()`. The search starts from a
+  random set of N clusters and re-randomises a quarter of them at each reheat, so
+  runs were not reproducible; `random_state` fixes both. `max_swaps` caps the swaps
+  per reheat and defaults to `50 * N`.
+
+### Fixed
+- `ES_FMG()` could alternate between two states indefinitely. The predicted gain is
+  computed from the float32 ESS matrix while the score is recomputed in full, so at
+  the level of floating point noise each state can look like an improvement on the
+  other and the `> 0` test never stops the loop. A score that does not actually
+  increase is now treated as convergence.
+- `ES_FMG()` raised `NameError` instead of returning when the search converged
+  before making a single swap.
+- `ES_CCF()` built its max combinatorial ESS frame with a `var_names` index, which
+  carries the pandas 3 string dtype independently of `obs` and `var`. The `.h5ad`
+  write then failed inside `varm` after `X`, `obs` and `var` had already been
+  written, leaving a partial file that opens but holds no layers. The frame is now
+  built with an object index.
+- `mx.metal.clear_cache()` is deprecated in current MLX and printed a warning on
+  every chunk. `mx.clear_cache()` is used where available, with the old spelling
+  kept as a fallback for the declared MLX floor.
+
+### Changed
+- `plot_gene_cluster_cell_UMAPs()` takes `legend_marker_scale="auto"` by default
+  instead of `1.0`, sizing legend swatches to a fixed legible area rather than
+  inheriting `marker_size`, which on a dense UMAP is too small to see. Pass a number
+  to get the old behaviour. `plot_top_ranked_genes_UMAP()` now lays its legend out
+  below the panel in as many columns as fit, rather than floating it over the data.
+- `pandas` dependency widened from `<3.0` to `<4.0`.
+- `Example_Workflows/` now ships the peri-implantation human embryo and Delile 2019
+  mouse neural tube notebooks only; the mouse colon and human glioblastoma examples
+  have been removed. Both remaining notebooks take their data path from a single
+  `path = "./"` cell instead of a hard-coded absolute path, and no longer import
+  `matplotlib.cm.get_cmap`, which matplotlib removed in 3.9 — that import alone
+  stopped both notebooks on any current matplotlib.
+- README version badge corrected from 2.0.0 to 3.0.0.
+
 ## [3.0.0] - 2026-09-14
 
 ### Changed

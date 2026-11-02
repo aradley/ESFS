@@ -145,6 +145,102 @@ def create_scaled_matrix(adata, clip_percentile=97.5, log_scale=False, Min_Total
     adata.layers["Scaled_Counts"] = scaled_expressions.astype(np.float32)
     return adata
 
+def _is_nullable_string(dtype) -> bool:
+    """True for the nullable string dtype pandas >= 3 gives to any column of text."""
+    return isinstance(dtype, pd.StringDtype)
+
+
+def _sanitise_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """Put every nullable string in one DataFrame back to plain object dtype, in place."""
+    ### An index needs dtype=object stated explicitly. Without it pandas re-infers the
+    # nullable dtype from the object array it was just handed, and the write then fails
+    # on `_index` rather than on the column that was fixed.
+    if _is_nullable_string(frame.index.dtype):
+        frame.index = pd.Index(
+            np.asarray(frame.index, dtype=object), dtype=object, name=frame.index.name
+        )
+    if _is_nullable_string(frame.columns.dtype):
+        frame.columns = pd.Index(
+            np.asarray(frame.columns, dtype=object), dtype=object, name=frame.columns.name
+        )
+    for column in frame.columns:
+        dtype = frame[column].dtype
+        if _is_nullable_string(dtype):
+            frame[column] = frame[column].astype(object)
+        ### A categorical column is not itself a string array, but its categories are.
+        elif isinstance(dtype, pd.CategoricalDtype) and _is_nullable_string(dtype.categories.dtype):
+            frame[column] = pd.Categorical(
+                frame[column].astype(object),
+                categories=pd.Index(
+                    np.asarray(dtype.categories, dtype=object), dtype=object
+                ),
+                ordered=dtype.ordered,
+            )
+    return frame
+
+
+def sanitise_string_dtypes(adata):
+    """
+    Convert every nullable pandas string dtype in adata back to plain object dtype.
+
+    pandas >= 3 stores text in a nullable `str` dtype (`pd.arrays.StringArray`). anndata
+    refuses to write those arrays unless `anndata.settings.allow_write_nullable_strings`
+    is set, so on pandas 3 a perfectly ordinary AnnData can fail to save with:
+
+        RuntimeError: `anndata.settings.allow_write_nullable_strings` is False
+
+    The dtype does not have to come from anything the user did: pandas re-infers it when
+    an existing .h5ad is read back in, so a workflow that loads one and saves it again
+    will hit this. Coercing to object keeps the written file readable by older anndata,
+    which toggling the setting would not.
+
+    Every frame attached to adata is covered, not only obs and var: obsm and varm hold
+    DataFrames too, and ES_CCF stores its max combinatorial ESSs as one.
+
+    Parameters:
+        adata: AnnData object, modified in place.
+
+    Returns:
+        The same adata, so the call can be chained.
+    """
+    _sanitise_frame(adata.obs)
+    _sanitise_frame(adata.var)
+    for mapping in (adata.obsm, adata.varm, adata.obsp, adata.varp):
+        for key, value in list(mapping.items()):
+            if isinstance(value, pd.DataFrame):
+                mapping[key] = _sanitise_frame(value)
+    for key, value in list(adata.uns.items()):
+        if isinstance(value, pd.DataFrame):
+            adata.uns[key] = _sanitise_frame(value)
+        elif isinstance(value, (pd.Series, pd.Index)) and _is_nullable_string(value.dtype):
+            adata.uns[key] = np.asarray(value, dtype=str)
+    if adata.raw is not None:
+        _sanitise_frame(adata.raw.var)
+    return adata
+
+
+def write_h5ad(adata, filename, compression="gzip", **kwargs):
+    """
+    Save adata to .h5ad, coercing nullable string dtypes first.
+
+    A drop-in replacement for `adata.write_h5ad(filename)` that applies
+    `sanitise_string_dtypes` beforehand, so the save does not fail on pandas >= 3.
+    `compression` defaults to "gzip" rather than to None; any other keyword argument is
+    passed straight through to `anndata.AnnData.write_h5ad`.
+
+    Parameters:
+        adata: AnnData object. Its string dtypes are coerced in place.
+        filename: Path to write to.
+        compression: Passed to anndata, "gzip" by default.
+
+    Returns:
+        None.
+    """
+    sanitise_string_dtypes(adata)
+    adata.write_h5ad(filename, compression=compression, **kwargs)
+
+
+
 def _convert_sparse_array(arr, to_scipy: bool = False):
     # Check if this is a CuPy sparse matrix (needs special handling when on CPU)
     is_cupy_sparse = False
@@ -470,7 +566,13 @@ def parallel_calc_es_matrices(
                         del chunk_ESSs, chunk_EPs, chunk_SWs, chunk_SGs
                     if USING_MLX:
                         import mlx.core as mx
-                        mx.metal.clear_cache()
+                        ### mx.metal.clear_cache is deprecated in favour of mx.clear_cache
+                        # and prints a warning on every chunk. The old spelling is kept as
+                        # a fallback because the declared mlx floor predates the move.
+                        _clear_cache = getattr(mx, "clear_cache", None)
+                        if _clear_cache is None:
+                            _clear_cache = mx.metal.clear_cache
+                        _clear_cache()
                     ## TIER 1: the per-chunk gc.collect() is gone. The chunk arrays
                     ## above are released by `del` via refcount; NumPy arrays form no
                     ## reference cycles, so the cyclic collector has nothing to
@@ -3260,8 +3362,13 @@ def ES_CCF(adata, secondary_features_label, use_cores: int = -1, chunksize: Opti
     combinatorial_label_info = np.column_stack(
         [np.asarray(max_ESSs), np.asarray(max_EPs)]
     )
+    ### This frame keeps its own copy of var_names, so on pandas >= 3 it carries the
+    # nullable string dtype even after obs and var have been put back to object, and the
+    # .h5ad write then fails here rather than on var. Built as object from the start.
     combinatorial_label_info = pd.DataFrame(
-        combinatorial_label_info, index=adata.var_names, columns=["Max_ESSs", "EPs"]
+        combinatorial_label_info,
+        index=pd.Index(np.asarray(adata.var_names, dtype=object), dtype=object),
+        columns=["Max_ESSs", "EPs"],
     )  # ,"top_score_columns_combinations"])
     ### Save Max_Combinatorial cluster information and scores
     adata.varm[secondary_features_label + "_Max_Combinatorial_ESSs"] = combinatorial_label_info
@@ -4007,12 +4114,26 @@ def ES_FMG(
     num_reheats: int = 3,
     resolution: int = 1,
     use_cores: int = -1,
+    random_state: Optional[int] = None,
+    max_swaps: Optional[int] = None,
 ):
     """
     Having used ES_CCF identify a set of features/clusters that maximise the ESS of each variable/column in adata and parallel_calc_es_matrices
     to calculate the ESSs of every varible/column in adata in relation to each ESS_Max feature/cluster, we can now use ES_FMG
     to identify a set of N clusters that maximally capture distinct gene expression patterns in the counts matrix of adata.
+
+    random_state: Seed for the greedy search. ES_FMG starts from a random set of N
+        clusters and re-randomises a quarter of them at each reheat, so runs are not
+        reproducible by default. Pass an integer to fix both, or leave as None for
+        the previous (unseeded) behaviour.
+
+    max_swaps: Hard cap on the number of gene swaps per reheat, as a backstop against
+        a search that does not converge. Defaults to 50 * N. A message is printed if
+        the cap is reached; the best set found so far is still returned.
     """
+    rng = np.random.default_rng(random_state)
+    if max_swaps is None:
+        max_swaps = 50 * N
     # Get number of cores to use (silent=True because ES_FMG always uses CPU/Numba)
     use_cores = get_num_cores(use_cores, silent=True)
     cores_avail = multiprocess.cpu_count()
@@ -4038,10 +4159,12 @@ def ES_FMG(
     ###
     max_ESSs = np.max(clust_ESSs, axis=1)
     ###
-    # TODO: Control seed for reproducibility?
-    chosen_clusts = np.random.choice(clust_ESSs.shape[0], N, replace=False)
+    chosen_clusts = rng.choice(clust_ESSs.shape[0], N, replace=False)
     ###
     best_score = -np.inf
+    # Initialised here so that a search which converges before making any swap still has
+    # something to return rather than raising NameError.
+    best_chosen_clusters = chosen_clusts.copy()
     reheat = 1
     while reheat <= num_reheats:
         ###
@@ -4053,6 +4176,7 @@ def ES_FMG(
         )
         ###
         end = 0
+        swaps = 0
         ###
         while end == 0:
             ###
@@ -4079,12 +4203,28 @@ def ES_FMG(
                 #
                 chosen_pairwise_ESSs = clust_ESSs[np.ix_(chosen_clusts, chosen_clusts)]
                 np.fill_diagonal(chosen_pairwise_ESSs, 0)
+                previous_score = current_score
                 current_score = np.sum(
                     max_ESSs[chosen_clusts]
                     - (np.max(chosen_pairwise_ESSs, axis=1) * resolution)
                 )
+                swaps += 1
                 #
-                # print(current_score)
+                # The predicted gain is computed from the (float32) ESS matrix, while the
+                # score above is recomputed in full. When the predicted gain is at the level
+                # of floating point noise the recomputed score can fail to increase, and the
+                # search can then alternate between two states indefinitely -- each looks like
+                # an improvement on the other, so the `> 0` test below never stops it. Treating
+                # "no actual increase" as convergence is what bounds the loop.
+                if current_score <= previous_score:
+                    end = 1
+                elif swaps >= max_swaps:
+                    print(
+                        f"\nReached max_swaps ({max_swaps}) without converging; "
+                        f"returning the best set found so far."
+                    )
+                    end = 1
+                #
                 if current_score > best_score:
                     best_score = current_score
                     print(f"\rCurrent highest score: {best_score:.6f}    ", end='', flush=True)
@@ -4094,10 +4234,10 @@ def ES_FMG(
         #
         if reheat <= num_reheats:
             reheat_num = int(np.ceil(N * 0.25))
-            random_reheat_1 = np.random.choice(
+            random_reheat_1 = rng.choice(
                 len(input_genes), reheat_num, replace=False
             )
-            random_reheat_2 = np.random.randint(chosen_clusts.shape[0], size=reheat_num)
+            random_reheat_2 = rng.integers(chosen_clusts.shape[0], size=reheat_num)
             chosen_clusts[random_reheat_2] = random_reheat_1
             print()  # Move to new line to preserve the score
             print(f"Reheat number: {reheat}")

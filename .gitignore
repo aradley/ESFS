@@ -212,3 +212,15 @@ Claude_Dev_Folder/
 .pybiomart.sqlite
 Screenshot *.png
 .DS_Store
+
+# Internal development material -- kept locally and on the v3 branch's history, but not
+# part of what someone installing the package or reading the example workflows needs.
+optimisation/
+ESFS_V3_OPTIMISATION_BRIEF.md
+INSTALL_V3.md
+v3_verification.json
+nemo_env.yaml
+
+# Scratch arrays and comparison figures written by ad-hoc runs of the example workflows
+*.npy
+Delile_Embedding_Comparison_*.png
