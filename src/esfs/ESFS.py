@@ -236,6 +236,15 @@ def write_h5ad(adata, filename, compression="gzip", **kwargs):
     Returns:
         None.
     """
+    ### anndata's write_h5ad turns text columns of obs and var into categoricals before
+    # writing, and on pandas >= 3 that brings the nullable dtype back: it natsorts the
+    # categories into a plain list, which pandas re-infers as str. Any label set that
+    # runs past "9", such as Leiden clusters, triggers it. Converting here first, then
+    # sanitising, leaves anndata nothing to convert.
+    if kwargs.get("convert_strings_to_categoricals", True):
+        adata.strings_to_categoricals()
+        if adata.raw is not None:
+            adata.strings_to_categoricals(adata.raw.var)
     sanitise_string_dtypes(adata)
     adata.write_h5ad(filename, compression=compression, **kwargs)
 
@@ -4239,6 +4248,13 @@ def ES_FMG(
             )
             random_reheat_2 = rng.integers(chosen_clusts.shape[0], size=reheat_num)
             chosen_clusts[random_reheat_2] = random_reheat_1
+            _, first_positions = np.unique(chosen_clusts, return_index=True)
+            repeat_positions = np.setdiff1d(np.arange(chosen_clusts.shape[0]), first_positions)
+            if repeat_positions.shape[0] > 0:
+                unused = np.setdiff1d(np.arange(len(input_genes)), chosen_clusts)
+                chosen_clusts[repeat_positions] = rng.choice(
+                    unused, repeat_positions.shape[0], replace=False
+                )
             print()  # Move to new line to preserve the score
             print(f"Reheat number: {reheat}")
             reheat += 1

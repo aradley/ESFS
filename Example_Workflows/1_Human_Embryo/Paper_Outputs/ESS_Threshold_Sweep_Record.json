@@ -1,0 +1,18 @@
+{
+ "n_thresholds": 18,
+ "spearman_rho": -0.977296181630547,
+ "spearman_p": 3.3060534468874615e-12,
+ "reversals": 4,
+ "within_tp_nofilter": 0.9053745360748436,
+ "within_tp_workflow": 0.94512076854849,
+ "within_tp_argmax_t": 0.001,
+ "within_tp_max": 0.9575459979202684,
+ "uncond_argmax_t": 0.01,
+ "uncond_max": 0.9812115489138854,
+ "spearman_rho_state": -0.8018575851393188,
+ "spearman_p_state": 6.280599966390895e-05,
+ "state_nofilter": 0.9240785747666944,
+ "state_workflow": 0.9518042956166654,
+ "state_argmax_t": 0.003,
+ "state_max": 0.9575663664729008
+}

@@ -1,0 +1,36 @@
+Package: SeuratESFS
+Title: Entropy Sorting Feature Selection (ESFS) for Seurat Objects
+Version: 0.2.0
+Authors@R: person("Arthur", "Radley", email = "arthur_radley@hotmail.co.uk",
+    role = c("aut", "cre"))
+Description: Runs the ESFS workflow on Seurat objects: gene ranking, ES batch
+    gene filtering, ES gene set selection (ES-GSS), cell embedding by
+    correlation distance, over-clustering, ES-CCF and ES-FMG marker gene
+    identification. The calculations are done by the 'esfs' Python package,
+    which 'reticulate' provisions together with Python itself. Results are
+    returned in the Seurat object as variable features, reductions, cell
+    metadata and marker gene tables.
+License: MIT + file LICENSE
+URL: https://github.com/aradley/ESFS
+BugReports: https://github.com/aradley/ESFS/issues
+Depends:
+    R (>= 4.0.0)
+Imports:
+    graphics,
+    grDevices,
+    Matrix,
+    methods,
+    reticulate (>= 1.41.0),
+    SeuratObject (>= 4.1.0),
+    stats,
+    tools,
+    utils
+Suggests:
+    Seurat,
+    testthat (>= 3.0.0)
+SystemRequirements: Python (>= 3.10) with the 'esfs' package. Both are
+    provisioned by 'reticulate' on first use.
+Config/testthat/edition: 3
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 8.0.0

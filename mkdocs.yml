@@ -38,6 +38,7 @@ nav:
   - Home: index.md
   - Installation: installation.md
   - Getting Started: getting_started.md
+  - Understanding ESFS: understanding_esfs.md
   - API Reference:
       - Overview: api/index.md
       - Preprocessing: api/preprocessing.md

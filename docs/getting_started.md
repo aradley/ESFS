@@ -1,24 +1,37 @@
 # Getting Started
 
-The best way to learn ESFS is to follow the example workflows in the [`Example_Workflows/`](../Example_Workflows/) folder of this repository. Each workflow is a Jupyter notebook demonstrating the full ESFS pipeline on a published single-cell dataset.
+The best way to learn ESFS is to follow one of the example workflows in the [`Example_Workflows/`](../Example_Workflows/) folder. Each is a Jupyter notebook that runs the full ESFS workflow on a published dataset.
 
 ## Typical workflow
 
-An ESFS analysis generally follows this sequence:
+**Part 1: cell neighbourhoods in gene expression space**
 
-1. **Preprocess** — scale/normalise and filter the expression matrix with `create_scaled_matrix()`
-2. **Calculate ES metrics** — run ES-GSS (Entropy Sorting Gene Set Selection) with `parallel_calc_es_matrices()` to compute pairwise Entropy Sort Scores (ESS) and Error Potentials (EP) for all feature pairs
-3. **Rank genes** — populate `adata.var["ES_Rank"]`, the ordering the next step cuts. The example workflows rank by dispersion, using scanpy's `highly_variable_genes()` on a copy of the counts taken before normalisation; `ES_rank_genes()` is the alternative, ranking genes by their connectivity in the weighted ESS network
-4. **Visualise** — embed top-ranked genes in UMAP space with `plot_top_ranked_genes_UMAP()` and generate per-cluster cell UMAPs with `get_gene_cluster_cell_UMAPs()`
-5. *(Optional)* **Identify cluster markers** — use ES-CCF (Entropy Sorting Combinatorial Cluster Finder) with `ES_CCF()` to find, for each gene, the combination of clusters that maximises its ESS correlation
-6. *(Optional)* **Find marker gene sets** — use ES-FMG (Entropy Sorting Find Marker Genes) with `ES_FMG()` to select N genes that maximally capture distinct expression patterns
+1. **Rank genes by variability.** Run Scanpy's `highly_variable_genes()` on a copy of the raw counts and store the rank of every gene in `adata.var["ES_Rank"]`.
+2. **Scale the counts.** `create_scaled_matrix()` scales each gene to between 0 and 1, the form the ES calculations need.
+3. *(Optional)* **ES batch gene filtering.** Calculate the Entropy Sort Score (ESS) between every gene and each dataset label with `parallel_calc_es_matrices()`, and remove genes above a threshold from the ranking.
+4. *(Optional)* **ES gene set selection (ES-GSS).** Calculate the ESS between every pair of genes with `parallel_calc_es_matrices(adata, secondary_features_label="Self")`. Cluster the top-ranked genes with `plot_top_ranked_genes_UMAP()`, view the cell embedding of each gene cluster with `get_gene_cluster_cell_UMAPs()` and `plot_gene_cluster_cell_UMAPs()`, and choose the gene clusters to keep.
+5. **Build the cell embedding.** Use correlation distance on the log-transformed counts of the selected genes, with no PCA.
+
+**Part 2: unsupervised marker gene identification**
+
+6. **Over-cluster the cells**, for example with Leiden clustering at a high resolution on the neighbourhood graph from step 5.
+7. **ES-CCF.** `ES_CCF()` finds, for each gene, the combination of clusters that maximises its ESS.
+8. **ES-FMG.** `ES_FMG()` selects *N* genes with distinct, minimally overlapping expression profiles.
 
 ## Example workflows
 
-| Workflow | Dataset | Description |
-|----------|---------|-------------|
-| [Peri-implantation Human Embryo](../Example_Workflows/Peri_implantation_Human_Embryo_Example/Perimplantation_Human_Embryo_Workflow.ipynb) | Human peri-implantation embryo scRNA-seq | Full ESFS pipeline on human embryogenesis data |
-| [Delile 2019 Mouse Neural Tube](../Example_Workflows/Delile2019_Mouse_Neural_Tube/Delile2019_Workflow.ipynb) | Mouse neural tube scRNA-seq (Delile et al. 2019) | Marker gene identification in developing neural tube |
+| Workflow | Dataset | Optional steps used |
+|----------|---------|---------------------|
+| [Human embryo](../Example_Workflows/1_Human_Embryo/) | scRNA-seq of human embryos from eight studies, E3 to E14 | ES batch gene filtering |
+| [Mouse colon](../Example_Workflows/2_Mouse_Colon/) | Spatial transcriptomics of the mouse colon (Parigi et al. 2022) | none |
+| [Mouse neural tube](../Example_Workflows/3_Mouse_Neural_Tube/) | scRNA-seq of the mouse neural tube, E8.5 to E13.5 (Delile et al. 2019) | ES-GSS gene cluster removal |
+| [Human glioblastoma](../Example_Workflows/4_Human_Glioblastoma/) | Spatial transcriptomics of 15 glioblastoma tumours (Ravi et al. 2022) | ES batch gene filtering and ES-GSS gene cluster removal |
+
+Each folder also holds the code that draws the manuscript's figure panels and the comparison analyses. See [`Example_Workflows/README.md`](../Example_Workflows/README.md).
+
+### In R, with Seurat
+
+Each folder also holds the workflow as an R Markdown notebook, `*_Workflow.Rmd`, which uses the R package [`SeuratESFS`](../SeuratESFS/README.md). The steps and parameters are those of the Python notebook. The table in the [R package README](../SeuratESFS/README.md#functions) lists the R function for each step.
 
 ## Datasets
 
@@ -28,44 +41,54 @@ The datasets used in the example workflows can be downloaded from the [figshare 
 
 ## Parameter guide
 
-ESFS has three main parameters to tune. The defaults below are good starting points for most datasets.
-
-### `top_ranked_genes` — how many ranked genes reach ES-GSS
+### Number of top-ranked genes
 
 **Function:** `plot_top_ranked_genes_UMAP(adata, top_ranked_genes)`
 
-This controls how many of the top-ranked genes are passed to the gene clustering step. After clustering, you select the gene cluster whose cell UMAP embedding best captures the biology of interest.
+This sets how many of the top-ranked highly variable genes are carried forward. The example notebooks hold it in a variable named `N_Top`.
 
-Both example notebooks pass this positionally from a variable named `N_Top`, so that is the name you will see when following them.
+| If the cell embedding looks like... | Try... |
+|-------------------------------------|--------|
+| Unstructured, with no clear groupings | Fewer genes |
+| Cells grouped by batch or dataset | ES batch gene filtering, or fewer genes |
+| Related cell types merged | More genes |
 
-| If your UMAP looks like... | Try... |
-|----------------------------|--------|
-| Unstructured, no clear groupings | Decrease — fewer, more tightly co-expressed genes |
-| Cells cluster primarily by batch/dataset | Decrease — remove noisier genes that carry technical signal |
-| Related cell types are merged or indistinct | Increase — include more genes to resolve finer structure |
+The example workflows use 750 (human embryo), 1000 (mouse neural tube), 2000 (mouse colon) and 6000 (human glioblastoma).
 
-Start at **1000** and adjust in steps of ~250–500; 750–4000 covers the useful range. The examples settle on 750 for the human embryo and 1000 for the mouse neural tube. You are looking for embeddings that reveal distinct, biologically meaningful cell states with minimal batch separation. See supplemental figure S14 from the manuscript for a visualised example.
+### ES batch gene filtering threshold
+
+Genes whose ESS with any dataset label exceeds the threshold are removed from the ranking. The example workflows use 0.01. A lower threshold removes more genes. This increases dataset mixing and can remove biological signal.
+
+### Gene clusters to keep
+
+`plot_top_ranked_genes_UMAP(..., clustering=k)` splits the top-ranked genes into `k` gene clusters. Inspect the cell embedding of each gene cluster and keep those that resolve the cell states of interest. Keeping every gene cluster is a valid outcome.
 
 ### `N` — number of ES-FMG marker genes
 
-**Function:** `ES_FMG(adata, N=200, secondary_features_label=...)`
+**Function:** `ES_FMG(adata, N, secondary_features_label, ...)`
 
-N determines how many marker genes to return. This is conceptually similar to choosing the number of PCA components — there is no single correct value, and it depends on the complexity of your dataset.
+*N* sets how many marker genes are returned.
 
-- Start at **100–300** for typical datasets.
-- Increase if important populations seem to be missing from the selected gene set.
-- Decrease if many of the returned genes appear redundant or mark the same population.
+- Start at 100 to 300.
+- Increase it if populations of interest are missing from the selected genes.
+- Decrease it if many of the selected genes mark the same population.
 
-### `resolution` — ES-FMG redundancy penalisation
+The example workflows use 300 or 400.
 
-**Function:** `ES_FMG(adata, N=200, resolution=1, secondary_features_label=...)`
+### `resolution` — ES-FMG overlap penalty (ρ in the manuscript)
 
-The `resolution` parameter (between 0 and 1) controls how strongly ES-FMG penalises overlap between the expression profiles of selected marker genes.
+**Function:** `ES_FMG(adata, N, secondary_features_label, resolution=1)`
 
-| Value | Effect | Best for |
-|-------|--------|----------|
-| `resolution = 1` | Strongly penalises overlap — selects maximally distinct profiles | Datasets with discrete, non-overlapping cell types |
-| `resolution = 0.5–0.7` | Moderate penalisation — allows partial overlap | Mixed datasets with both discrete states and gradients |
-| `resolution < 0.5` | Minimal penalisation — captures graded or transitional expression | Developmental trajectories, spatial gradients |
+`resolution` takes a value between 0 and 1 and sets how strongly overlap between the selected genes' expression profiles is penalised.
 
-Start at **1** and decrease if you want to capture genes marking overlapping or transitional cell states (e.g. differentiating progenitors, spatial expression gradients).
+| Value | Effect | Suited to |
+|-------|--------|-----------|
+| 1 | Overlap is penalised strongly | Discrete, non-overlapping cell types |
+| 0.5 to 0.75 | Partial overlap is allowed | Data with both discrete states and gradients |
+| below 0.5 | Overlap is penalised weakly | Graded or transitional expression |
+
+The example workflows use 1 (human embryo, human glioblastoma), 0.75 (mouse neural tube) and 0.7 (mouse colon).
+
+### Reproducible ES-FMG runs
+
+ES-FMG starts from a random set of genes. Pass `random_state` to `ES_FMG()` to make a run repeatable.

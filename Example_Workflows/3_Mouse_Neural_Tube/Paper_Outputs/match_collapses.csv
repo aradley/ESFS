@@ -1,0 +1,7 @@
+panel,method,group,genes,domain,purity
+neurogenesis,CHOIR,1,Cntn2+Sstr2+St18,dI5,0.99
+neurogenesis,MRtree,23,Sstr2+St18,dI5,0.998
+spatial_neuron,Hotspot,M117,Bhlhe23+En1,V1,0.371
+spatial_progenitor,CHOIR,66,Dbx1+Fst,Progenitors,0.992
+spatial_progenitor,MRtree,0,Lmx1a+Slc25a48,Progenitors,0.98
+spatial_progenitor,MRtree,24,Foxa2+Nkx6-1,Progenitors,0.944

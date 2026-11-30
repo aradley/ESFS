@@ -1,0 +1,7 @@
+gene,closest_cluster,cluster_name,rank,ESS
+PTN,2,Radial glia,18,0.045
+LINC01445,2,Radial glia,1,0.079
+GUSB,3,Unassigned 1,1,0.151
+VEGFA,4,Reactive hypoxia 1,1,0.125
+PCOLCE2,3,Unassigned 1,21,0.042
+PCDHB4,4,Reactive hypoxia 1,82,0.031

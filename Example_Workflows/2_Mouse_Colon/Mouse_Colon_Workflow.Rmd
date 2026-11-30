@@ -1,0 +1,235 @@
+---
+title: "ESFS workflow in R: mouse colon spatial transcriptomics"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+---
+
+This notebook applies the ESFS workflow to Visium spatial transcriptomics data of the mouse colon from Parigi et al. 2022 (2,604 spots), with a Seurat object. Each spot takes the place of a cell in the workflow.
+
+Steps:
+
+1. Rank genes by variability
+2. ES gene set selection (ES-GSS)
+3. Cell embedding by correlation distance
+4. Over-clustering, ES-CCF and ES-FMG marker gene identification
+
+### Paths
+
+`workflow_paths.R` sets the folders. Input data are read from `Data/` with `data_path()`. Results are written to `Outputs_R/` with `out()`. The published results in `Paper_Outputs/` are never written to.
+
+```{r paths}
+source("workflow_paths.R")
+```
+
+### Load packages
+
+```{r packages, message=FALSE}
+library(Seurat)
+library(SeuratESFS)
+```
+
+### Set the graphics device
+
+Figures are drawn as PNG images with the cairo device where it is available, so that no display is needed.
+
+```{r graphics}
+if (capabilities("cairo")) {
+  options(bitmapType = "cairo")
+  knitr::opts_chunk$set(dev = "png", dev.args = list(type = "cairo"), dpi = 120)
+}
+```
+
+### Check the Python set-up
+
+```{r check}
+check_esfs()
+```
+
+### Load the counts matrix and spot coordinates
+
+`Paragi2022_Raw_Counts.h5ad` holds the raw counts of the 2,604 spots. The array coordinates of each spot become the reduction `spatial_coordinates`.
+
+```{r load}
+colon <- H5ADToSeurat(data_path("Paragi2022_Raw_Counts.h5ad"))
+colon
+```
+
+## 1. Rank genes by variability
+
+### Set the number of top-ranked genes to carry forward
+
+```{r n-top}
+n_top <- 2000
+```
+
+### Rank genes
+
+Genes are ranked with Scanpy's highly variable gene selection on the raw counts. The full ranking is kept. The counts are left unchanged.
+
+```{r rank}
+colon <- RankVariableGenes(colon, flavor = "seurat_v3", n_top_genes = n_top)
+head(ESFSResults(colon)$ranking)
+```
+
+### Scale each gene to between 0 and 1
+
+Genes detected in 50 or fewer spots are removed. Expression values above the 97.5th percentile of each gene are clipped, and each gene is divided by its maximum. The Entropy Sort Score (ESS) calculations need values between 0 and 1.
+
+```{r scale}
+colon <- ScaleESFS(colon)
+```
+
+## 2. ES gene set selection (ES-GSS)
+
+### Calculate the ESS between every pair of genes
+
+This is the slowest step. `cores = -1` uses all but one of the available cores.
+
+```{r gene-ess}
+colon <- CalcGeneESS(colon, cores = -1)
+```
+
+### Choose genes to label in the gene embedding
+
+```{r label-genes}
+label_genes <- c("Slc51a", "Tagln", "Pcp4", "Olfm4", "Lyz1", "Fabp6", "Car1", "Aqp4", "Ang4", "Muc2")
+```
+
+### Cluster the top-ranked genes
+
+The top 2000 ranked genes are embedded by their pairwise ESS and split into 3 gene clusters. `clustering` takes the number of k-means clusters, `"hdbscan"`, or `NULL`. No ES batch gene filtering is applied to this dataset, which is a single tissue section.
+
+```{r gene-clusters}
+colon <- FindGeneClusters(colon, n_top = n_top, clustering = 3, label_genes = label_genes,
+                          hdbscan_min_cluster_size = 100)
+table(ESFSResults(colon)$gene_clusters)
+GeneClusterPlot(colon, label = label_genes)
+```
+
+### Build a cell embedding from each gene cluster
+
+Each embedding uses correlation distance on the counts of one gene cluster. The spots are coloured by the expression of one gene.
+
+```{r gene-cluster-umaps, fig.width=12, fig.height=4}
+colon <- RunGeneClusterUMAPs(colon, n_neighbors = 50, min_dist = 0.1, log_transformed = FALSE)
+par(mfrow = c(1, 3), mar = c(1, 1, 3, 1))
+for (reduction in grep("^esfs\\.gc", names(colon), value = TRUE)) {
+  ESFSFeaturePlot(colon, "Synpo2", reduction = reduction, layer = "expression", pt.cex = 0.6,
+                  main = paste("Gene cluster", sub("esfs.gc", "", reduction)))
+}
+```
+
+### Select the gene clusters to keep
+
+`clusters` lists the gene clusters used for the cell embedding. All 3 gene clusters are kept for this dataset.
+
+```{r select}
+colon <- SelectGeneClusters(colon, clusters = c(0, 1, 2), n_neighbors = 50, min_dist = 0.1,
+                            log_transformed = FALSE)
+```
+
+## 3. Cell embedding
+
+### The selected genes and their cell embedding
+
+The genes of the selected gene clusters are the ES-GSS genes. They are the variable features of the Seurat object, and their cell embedding is the reduction `esfs.umap`.
+
+```{r embedding, fig.width=5, fig.height=5}
+length(VariableFeatures(colon))
+par(mar = c(1, 1, 3, 1))
+ESFSFeaturePlot(colon, "Clca3b", layer = "expression", pt.cex = 0.6)
+```
+
+### Smooth gene expression over each spot's nearest neighbours
+
+The smoothed expression is used for plotting.
+
+```{r smooth}
+colon <- SmoothESFS(colon, knn = 30, log_scale = FALSE)
+```
+
+## 4. Marker gene identification
+
+### Over-cluster the spots
+
+The neighbourhood graph uses correlation distance on the counts of the selected genes, without principal components. Scanpy's UMAP of the graph is calculated next (`umap_min_dist`), as in the Python workflow. Leiden clustering is then run at a high resolution so that the spots are split into more clusters than are biologically meaningful.
+
+```{r cluster, fig.width=5, fig.height=5}
+colon <- FindESFSClusters(colon, n_neighbors = 50, log_transformed = FALSE, resolution = 12,
+                          umap_min_dist = 0.1, obs_key = "Leiden_Clusts")
+nlevels(colon$esfs_clusters)
+DimPlot(colon, reduction = "esfs.umap", group.by = "esfs_clusters") + NoLegend()
+```
+
+### ES-CCF
+
+The ESS and Sort Gain are calculated between every gene and every cluster. For each gene, ES-CCF then finds the combination of clusters that maximises its ESS. The ESS between every gene and every cluster combination is calculated last.
+
+```{r ccf}
+colon <- RunESCCF(colon, key = "Leiden_Clusts_Secondary_Features", cores = -1)
+head(ESFSResults(colon)$ccf)
+```
+
+### Plot one gene beside its cluster combination
+
+```{r ccf-plot, fig.width=10, fig.height=5}
+gene <- "Guca2a"
+in_combination <- ESCCFCells(colon, gene)[1, ]
+par(mfrow = c(1, 2), mar = c(1, 1, 3, 1))
+ESFSFeaturePlot(colon, gene, layer = "expression", pt.cex = 0.6)
+plot(Embeddings(colon, "esfs.umap"), col = ifelse(in_combination, "#E15759", "gainsboro"),
+     pch = 16, cex = 0.6, xaxt = "n", yaxt = "n", xlab = "", ylab = "", main = "Max ESS cluster")
+```
+
+### ES-FMG
+
+ES-FMG selects `n_genes` marker genes with distinct, minimally overlapping expression profiles. `resolution` (between 0 and 1) sets how strongly overlap is penalised. The search starts from a random set of genes. Give a `seed` to make a run repeatable.
+
+```{r fmg}
+colon <- RunESFMG(colon, n_genes = 300, resolution = 0.7)
+markers <- ESFSMarkers(colon)
+head(markers)
+```
+
+### Rank all genes by their ESS with a gene of interest
+
+```{r ranked-genes}
+RankGenesByESS(colon, "Ang4", n = 10)
+```
+
+### Plot every marker gene on the cell embedding and on the tissue section
+
+One image per gene is saved, showing kNN-smoothed expression.
+
+```{r marker-plots}
+smoothed <- GetESFSData(colon, markers$gene, layer = "smoothed")
+spatial <- Embeddings(colon, "spatial_coordinates")
+magma <- hcl.colors(101, "Inferno")
+for (gene in markers$gene) {
+  png(out("ES_FMG_Plots", paste0(gene, ".png")), width = 14, height = 7, units = "in", res = 150)
+  par(mfrow = c(1, 2), mar = c(1, 1, 3, 1))
+  ESFSFeaturePlot(colon, gene, values = smoothed[gene, ], clip = 99, palette = magma,
+                  order = FALSE, pt.cex = 1)
+  ESFSFeaturePlot(colon, gene, reduction = "spatial_coordinates", dims = c(2, 1),
+                  values = smoothed[gene, ], clip = 99, palette = magma, order = FALSE,
+                  pt.cex = 1.6, ylim = rev(range(spatial[, 1])), asp = 1)
+  dev.off()
+}
+```
+
+### Save the results
+
+Everything is written to `Outputs_R/`. `SaveESFS()` writes the files of the Python workflow: `ES_adata.h5ad`, which holds every ES matrix and is several gigabytes, and one `.npy` file for each result. The Seurat object is saved beside them.
+
+```{r save}
+SaveESFS(colon, out())
+saveRDS(colon, out("ES_Seurat_Object.rds"))
+write.csv(markers, out("ES_FMG_Marker_Genes.csv"), row.names = FALSE)
+list.files(out())
+```
+
+```{r session}
+sessionInfo()
+```

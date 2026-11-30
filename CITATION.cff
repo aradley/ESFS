@@ -2,8 +2,9 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "ESFS: Entropy Sorting Feature Selection"
-version: 2.0.0
-date-released: 2026-02-02
+version: 3.0.2
+date-released: 2026-11-30
+license: MIT
 authors:
   - family-names: "Radley"
     given-names: "Arthur"

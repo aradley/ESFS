@@ -1,0 +1,30 @@
+group,slot,gene,file,annotation
+Progenitor_Temporal,Early,Lin28a,Gene_Lin28a.png,Lin28a = Rank 15 of Rpl26 ES-FMG cluster
+Progenitor_Temporal,Mid,Npas3,Gene_Npas3.png,
+Progenitor_Temporal,Late,Nfia,Gene_Nfia.png,
+Progenitor_Temporal,Early2,Lin28b,Gene_Lin28b.png,
+Progenitor_Temporal,Mid2,Nr6a1,Gene_Nr6a1.png,
+Progenitor_Temporal,Late2,Nfib,Gene_Nfib.png,Nfib = Rank 2 of Tcf4 ES-FMG cluster
+Progenitor_Temporal,ES-FMG,Rpl26,Gene_Rpl26.png,
+Progenitor_Temporal,ES-FMG2,Tcf4,Gene_Tcf4.png,
+Neuron_Temporal,Early,Onecut1,Gene_Onecut1.png,
+Neuron_Temporal,Mid,Zfhx3,Gene_Zfhx3.png,Zfhx3 is itself an ES-FMG selection (rank 1 of its own cluster)
+Neuron_Temporal,Late,Nfia,Gene_Nfia.png,
+Neuron_Temporal,Early2,Onecut2,Gene_Onecut2.png,Onecut2 = Rank 3 of D930028M14Rik ES-FMG cluster
+Neuron_Temporal,Late2,Nfib,Gene_Nfib.png,Nfib = Rank 2 of Tcf4 ES-FMG cluster
+Neuron_Temporal,ES-FMG,Zfhx3,Gene_Zfhx3.png,Zfhx3 is itself an ES-FMG selection (rank 1 of its own cluster)
+Neuron_Temporal,ES-FMG2,D930028M14Rik,Gene_D930028M14Rik.png,
+Neuron_Temporal,ES-FMG3,Cnmd,Gene_Cnmd.png,
+Neurogenesis_Tfap2b,1,Tfap2b,Gene_Tfap2b.png,
+Neurogenesis_Tfap2b,2,Rassf4,Gene_Rassf4.png,
+Neurogenesis_Tfap2b,3,Tfdp2,Gene_Tfdp2.png,
+Neurogenesis_Tfap2b,4,Eya2,Gene_Eya2.png,
+Neurogenesis_Tfap2b,5,Cthrc1,Gene_Cthrc1.png,
+Neurogenesis_Atoh1,1,Pax2,Gene_Pax2.png,
+Neurogenesis_Atoh1,2,Gsg1l,Gene_Gsg1l.png,
+Neurogenesis_Atoh1,3,Atoh1,Gene_Atoh1.png,
+Neurogenesis_Sstr2,1,Sstr2,Gene_Sstr2.png,
+Neurogenesis_Sstr2,2,St18,Gene_St18.png,
+Timepoints_And_Composites,1,timepoint,Timepoint_Reference.png,
+Timepoints_And_Composites,2,Onecut2 + Zfhx3 + Nfib,Neuron_Temporal_Composite.png,
+Timepoints_And_Composites,3,Lin28a + Npas3 + Nfia,Progenitor_Temporal_Composite.png,

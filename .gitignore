@@ -224,3 +224,28 @@ nemo_env.yaml
 # Scratch arrays and comparison figures written by ad-hoc runs of the example workflows
 *.npy
 Delile_Embedding_Comparison_*.png
+
+# Example workflows
+# Input data are downloaded by the user, and Outputs/ is written by a fresh run. Neither is tracked.
+Example_Workflows/*/Data/*
+!Example_Workflows/*/Data/README.md
+Example_Workflows/*/Outputs/
+# The large saved objects of the published analysis are downloaded into Paper_Outputs/. The small ones are tracked.
+Example_Workflows/*/Paper_Outputs/*.h5ad
+Example_Workflows/*/Paper_Outputs/*.joblib
+!Example_Workflows/*/Paper_Outputs/*.npy
+.DS_Store
+
+# R package (SeuratESFS) and R workflows
+# The tests of the R package are tracked, although tests/ is ignored above.
+!SeuratESFS/tests/
+SeuratESFS/tests/testthat/_snaps/
+SeuratESFS_*.tar.gz
+*.Rcheck/
+.Rhistory
+.RData
+.Rproj.user/
+# Everything an R workflow writes goes to Outputs_R/. Rendered notebooks are not tracked.
+Example_Workflows/*/Outputs_R/
+Example_Workflows/*/*_Workflow.html
+Example_Workflows/*/*_Workflow_files/

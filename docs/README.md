@@ -1,6 +1,6 @@
 # ESFS Documentation
 
-ESFS is a feature selection package built on the **Entropy Sorting (ES)** mathematical framework, designed for feature selection and marker gene identification in single-cell RNA sequencing datasets.
+ESFS is a package for interpretable single-cell RNA sequencing analysis and unsupervised marker gene identification in gene expression space, built on the **Entropy Sorting (ES)** mathematical framework.
 
 ---
 
@@ -12,26 +12,27 @@ How to install ESFS and its optional GPU backends.
 - [NVIDIA/CUDA GPU acceleration](installation.md#gpu-acceleration-nvidiacuda) — including HPC setup notes
 - [Apple Silicon/MLX GPU acceleration](installation.md#gpu-acceleration-apple-silicon--mlx)
 - [Backend auto-detection](installation.md#backend-auto-detection)
+- [R package for Seurat users](../SeuratESFS/README.md)
 
 ---
 
 ## [Understanding ESFS](understanding_esfs.md)
 
-Why each algorithm works the way it does — bridging theory and practice.
+The reasoning behind each step of the two parts of ESFS.
 
-- [Why gene expression space?](understanding_esfs.md#why-gene-expression-space)
-- [ES-GSS: beyond highly variable genes](understanding_esfs.md#es-gss-beyond-highly-variable-genes)
-- [ES-CCF: why intentional over-clustering?](understanding_esfs.md#es-ccf-why-intentional-over-clustering)
-- [ES-FMG: reading your marker gene results](understanding_esfs.md#es-fmg-reading-your-marker-gene-results)
+- [Part 1: cell neighbourhoods in gene expression space](understanding_esfs.md#part-1-cell-neighbourhoods-in-gene-expression-space)
+- [Part 2: unsupervised marker gene identification](understanding_esfs.md#part-2-unsupervised-marker-gene-identification)
 
 ---
 
 ## [Getting Started](getting_started.md)
 
-Worked example notebooks demonstrating the full ESFS pipeline on published single-cell datasets.
+The typical workflow, the four example workflows from the manuscript, and a parameter guide.
 
-- [Peri-implantation Human Embryo](getting_started.md#example-workflows)
-- [Delile 2019 Mouse Neural Tube](getting_started.md#example-workflows)
+- [Human embryo](../Example_Workflows/1_Human_Embryo/)
+- [Mouse colon](../Example_Workflows/2_Mouse_Colon/)
+- [Mouse neural tube](../Example_Workflows/3_Mouse_Neural_Tube/)
+- [Human glioblastoma](../Example_Workflows/4_Human_Glioblastoma/)
 
 ---
 
@@ -44,7 +45,7 @@ Full documentation for all public functions.
 | Function | Description |
 |----------|-------------|
 | [`create_scaled_matrix()`](api/preprocessing.md#create_scaled_matrix) | Scale expression data to [0, 1] and filter low-expression genes |
-| [`parallel_calc_es_matrices()`](api/preprocessing.md#parallel_calc_es_matrices) | Calculate pairwise ES metrics (ESS, EP, SW, SG, SD) for all feature pairs — the ES-GSS step |
+| [`parallel_calc_es_matrices()`](api/preprocessing.md#parallel_calc_es_matrices) | Calculate pairwise ES metrics (ESS, EP, SW, SG, SD) between features |
 
 ### [Algorithms](api/algorithms.md)
 

@@ -1,37 +1,44 @@
 # ESFS — Entropy Sorting Feature Selection
 
-[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://github.com/aradley/ESFS)
+[![Version](https://img.shields.io/badge/version-3.0.2-blue.svg)](https://github.com/aradley/ESFS)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-ESFS is a feature selection package built on the **Entropy Sorting (ES)** mathematical framework. It is primarily designed for feature selection and marker gene identification in single-cell RNA sequencing datasets, and integrates directly with [AnnData](https://anndata.readthedocs.io/) and [Scanpy](https://scanpy.readthedocs.io/).
+ESFS is a package for interpretable single-cell RNA sequencing analysis and unsupervised marker gene identification in gene expression space. It is built on the **Entropy Sorting (ES)** mathematical framework and works with [AnnData](https://anndata.readthedocs.io/) and [Scanpy](https://scanpy.readthedocs.io/).
 
 ## Overview
 
-ESFS provides three main algorithms:
+![The ESFS workflow compared with the standard Seurat/Scanpy workflow](../Figure_1.png)
 
-![ESFS is comprised of 3 main algorithms — ES-GSS, ES-CCF, and ES-FMG](../Figure_1.png)
+ESFS has two parts.
 
-| Algorithm | Full name | Purpose |
-|-----------|-----------|---------|
-| **ES-GSS** | Entropy Sorting Gene Set Selection | Pairwise ES metric calculation between all features |
-| **ES-CCF** | Entropy Sorting Combinatorial Cluster Finder | Find the combination of clusters that maximises ESS correlation for each gene |
-| **ES-FMG** | Entropy Sorting Find Marker Genes | Select N genes that capture maximally distinct expression patterns |
+| Part | Steps |
+|------|-------|
+| **1. Cell neighbourhoods in gene expression space** | HVG ranking, optional ES batch gene filtering, optional ES gene set selection (ES-GSS), correlation distance |
+| **2. Unsupervised marker gene identification** | Over-clustering, ES-CCF (Combinatorial Cluster Finder), ES-FMG (Find Marker Genes) |
 
 ## Quick install
 
 ```bash
-pip install git+https://github.com/aradley/ESFS.git@memory_optimised
+pip install git+https://github.com/aradley/ESFS.git
 ```
 
 See [Installation](installation.md) for GPU acceleration options (NVIDIA/CUDA and Apple Silicon/MLX).
 
+### R package (Seurat)
+
+The R package `SeuratESFS` runs the same workflow on Seurat objects. See the [R package README](../SeuratESFS/README.md).
+
+```r
+remotes::install_github("aradley/ESFS", subdir = "SeuratESFS")
+```
+
 ## Understanding ESFS
 
-New to ESFS? The [Understanding ESFS](understanding_esfs.md) page explains the reasoning behind each algorithm — why gene expression space matters, how ES-GSS differs from HVG selection, why intentional over-clustering works, and how to read ES-FMG results.
+New to ESFS? The [Understanding ESFS](understanding_esfs.md) page explains the reasoning behind each step: why gene expression space matters, what the two optional gene filtering steps do, why the cells are over-clustered on purpose, and how to read ES-FMG results.
 
 ## Getting started
 
-The best way to get started is to browse the [example workflows](getting_started.md) included in the repository. The [parameter guide](getting_started.md#parameter-guide) explains how to tune the three key parameters for your data.
+The best way to get started is to follow one of the four [example workflows](getting_started.md) included in the repository. The [parameter guide](getting_started.md#parameter-guide) explains how to choose the parameters for your data.
 
 ## API reference
 

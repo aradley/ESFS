@@ -1,0 +1,6 @@
+program,cluster,mean_z,top_gene,top_is_esfmg,best_esfmg_gene,best_esfmg_rank
+Radial glia,2,0.97,LINC01445,True,LINC01445,1
+Radial glia,3,0.47,GUSB,True,GUSB,1
+Reactive hypoxia,4,1.31,VEGFA,True,VEGFA,1
+Reactive hypoxia,12,0.66,CEMIP,False,IGKC,2
+Reactive hypoxia,5,0.38,COL6A3,False,DPT,5

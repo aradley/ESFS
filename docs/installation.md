@@ -2,6 +2,16 @@
 
 ESFS can be installed with CPU-only support or with optional GPU acceleration for NVIDIA (CUDA) or Apple Silicon (MLX) hardware. All three variants automatically fall back to CPU if no compatible GPU is detected, so any install will work on any machine.
 
+## Python package and R package
+
+This page describes the installation of the Python package `esfs`.
+
+Seurat users can install the R package `SeuratESFS` instead. It installs Python and `esfs` itself the first time it is used, so the steps on this page are not needed. See the [R package README](../SeuratESFS/README.md).
+
+```r
+remotes::install_github("aradley/ESFS", subdir = "SeuratESFS")
+```
+
 ## Requirements
 
 - Python 3.10 or later
@@ -14,7 +24,7 @@ The default install uses NumPy and Numba for all computations on CPU.
 Install directly from GitHub:
 
 ```bash
-pip install git+https://github.com/aradley/ESFS.git@memory_optimised
+pip install git+https://github.com/aradley/ESFS.git
 ```
 
 Or clone and install locally:
@@ -22,11 +32,10 @@ Or clone and install locally:
 ```bash
 git clone git@github.com:aradley/ESFS.git
 cd ESFS
-git checkout memory_optimised
 pip install .
 ```
 
-> **Looking for the paper version (v1.0.0)?**
+> **Reproducing the first preprint (v1.0.0)?**
 > ```bash
 > pip install git+https://github.com/aradley/ESFS.git@v1.0.0
 > ```
@@ -36,7 +45,7 @@ pip install .
 For large datasets on systems with NVIDIA GPUs, ESFS can accelerate the ES matrix calculations via [CuPy](https://cupy.dev/).
 
 ```bash
-pip install "esfs[gpu] @ git+https://github.com/aradley/ESFS.git@memory_optimised"
+pip install "esfs[gpu] @ git+https://github.com/aradley/ESFS.git"
 ```
 
 Or clone and install:
@@ -44,7 +53,6 @@ Or clone and install:
 ```bash
 git clone git@github.com:aradley/ESFS.git
 cd ESFS
-git checkout memory_optimised
 pip install '.[gpu]'
 ```
 
@@ -98,7 +106,7 @@ If this raises an error, check that your CUDA module is loaded and that the CuPy
 For Mac users with Apple Silicon (M1, M2, M3, etc.), ESFS supports GPU acceleration via Apple's [MLX](https://github.com/ml-explore/mlx) framework.
 
 ```bash
-pip install "esfs[mlx] @ git+https://github.com/aradley/ESFS.git@memory_optimised"
+pip install "esfs[mlx] @ git+https://github.com/aradley/ESFS.git"
 ```
 
 Or clone and install:
@@ -106,7 +114,6 @@ Or clone and install:
 ```bash
 git clone git@github.com:aradley/ESFS.git
 cd ESFS
-git checkout memory_optimised
 pip install '.[mlx]'
 ```
 

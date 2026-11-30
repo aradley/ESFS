@@ -1,0 +1,6 @@
+program,gene,r,in_program_list,top3
+Radial glia,B2M,0.555,True,"B2M 0.56, PTN 0.51, LINC01445 0.50"
+Reactive immune,GFAP,0.371,False,"B2M 0.40, GFAP 0.37, FOS 0.37"
+Regional NPC,SNAP25,0.841,True,"SNAP25 0.84, NPAS4 0.42, GPM6A 0.34"
+Regional OPC,CLDN11,0.246,False,"CLDN11 0.25, PMP22 0.18, MT3 0.18"
+Reactive hypoxia,VEGFA,0.798,True,"VEGFA 0.80, MT2A 0.65, NDRG1 0.62"

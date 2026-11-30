@@ -5,6 +5,37 @@ All notable changes to ESFS will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.2] - 2026-11-30
+
+### Added
+- `SeuratESFS/`: an R package that runs the ESFS workflow on Seurat objects. It depends on three CRAN
+  packages (`reticulate`, `Matrix`, `SeuratObject`) and provisions Python and `esfs` itself.
+- Each folder of `Example_Workflows/` holds the workflow as an R Markdown notebook beside the Python notebook.
+- `Example_Workflows/Environments/`: the package versions of the environments the workflows were run in.
+- `LICENSE`: both packages are released under the MIT licence.
+
+### Fixed
+- `scikit-misc` is now a dependency. Scanpy's `seurat_v3` highly variable gene ranking, used by the
+  example workflows, needs it.
+- `write_h5ad()` could still fail on pandas 3 when a text column of `obs` or `var`
+  held labels that sort past "9", such as Leiden cluster labels. anndata converts
+  text columns to categoricals as it writes, which brought the nullable `str` dtype
+  back after it had been sanitised. Text columns are now converted to categoricals
+  first and sanitised afterwards.
+- `ES_FMG()`: after a reheat the working set could hold the same cluster more than
+  once. Repeated entries are now replaced with clusters not yet in the set, so the
+  set always holds N distinct clusters.
+
+### Changed
+- `Example_Workflows/` now holds one folder for each of the four datasets of the manuscript
+  (human embryo, mouse colon, mouse neural tube, human glioblastoma). Each folder has the
+  ESFS workflow notebook, the code that draws the figure panels, the comparison analyses,
+  and the saved outputs behind the published figures in `Paper_Outputs/`. Code writes only
+  to `Outputs/`.
+- The README and documentation describe ESFS as two parts: cell neighbourhoods in gene
+  expression space, and unsupervised marker gene identification.
+- The installation instructions install from the `main` branch.
+
 ## [3.0.1] - 2026-11-02
 
 ### Added

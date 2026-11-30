@@ -21,7 +21,7 @@
 | Function | Description |
 |----------|-------------|
 | [`create_scaled_matrix()`](preprocessing.md#create_scaled_matrix) | Scale expression data to [0, 1] and filter low-expression genes |
-| [`parallel_calc_es_matrices()`](preprocessing.md#parallel_calc_es_matrices) | Calculate pairwise ES metrics (ESS, EP, SW, SG) for all feature pairs — the ES-GSS step |
+| [`parallel_calc_es_matrices()`](preprocessing.md#parallel_calc_es_matrices) | Calculate pairwise ES metrics (ESS, EP, SW, SG) between features |
 
 ## Algorithms
 

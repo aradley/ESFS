@@ -1,0 +1,7 @@
+gene_of_interest,esfmg_gene,status,r,next_candidates
+IGFBP2,IGFBP2,kept,1.0,
+IFITM3,IFITM3,kept,1.0,
+HMGN2,STMN1,replaced,0.81,ACTB 0.74; FABP5 0.73; ARHGDIB 0.73
+NDRG1,NDRG1,kept,1.0,
+MALAT1,DNAJB1,replaced,0.429,RPS29 0.40; FTH1 0.25; IGFBP3 0.22
+MT1G,CCDC80,replaced,0.549,PTTG1IP 0.49; ZDHHC9 0.48; GJA1 0.48

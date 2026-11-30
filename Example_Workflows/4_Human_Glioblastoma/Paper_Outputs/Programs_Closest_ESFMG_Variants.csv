@@ -1,0 +1,26 @@
+program,matching,#1,#2,#3,#4,#5
+Radial glia,all spots,PTN* 0.57,B2M* 0.56,LINC01445 0.50,SEC61G 0.49,LANCL2* 0.47
+Reactive immune,all spots,MARCH6* 0.53,GFAP 0.50,EFEMP1* 0.45,FOS 0.40,APLNR* 0.37
+Regional NPC,all spots,SNAP25* 0.83,GPM6A 0.36,STMN1 0.35,SLC1A2 0.34,TUBB4A 0.31
+Regional OPC,all spots,CLDN11 0.27,OLIG1* 0.22,NCAN* 0.20,SDC3* 0.19,PMP22 0.18
+Reactive hypoxia,all spots,VEGFA* 0.76,IGFBP2* 0.58,NDRG1* 0.56,LGALS3* 0.55,MT2A 0.52
+Radial glia,tumour-centred,PTN* 0.49,B2M* 0.48,LINC01445 0.44,LANCL2* 0.38,MDK* 0.37
+Reactive immune,tumour-centred,GFAP 0.35,APLNR* 0.34,CRYAB* 0.34,EFEMP1* 0.30,FOS 0.28
+Regional NPC,tumour-centred,SNAP25* 0.75,NPAS4 0.33,THY1 0.29,GPM6A 0.28,TESPA1 0.26
+Regional OPC,tumour-centred,OLIG1* 0.24,NCAN* 0.24,SDC3* 0.23,CLDN11 0.20,CRYAB 0.16
+Reactive hypoxia,tumour-centred,VEGFA* 0.70,IGFBP2* 0.51,LGALS3* 0.50,NDRG1* 0.49,MT2A 0.44
+Radial glia,"tumour-centred, read-depth weighted",B2M* 0.61,PTN* 0.59,LINC01445 0.50,LANCL2* 0.47,MDK* 0.46
+Reactive immune,"tumour-centred, read-depth weighted",B2M 0.40,APLNR* 0.39,EFEMP1* 0.38,GFAP 0.37,FOS 0.37
+Regional NPC,"tumour-centred, read-depth weighted",SNAP25* 0.86,NPAS4 0.42,GPM6A 0.34,THY1 0.34,SLC1A2 0.33
+Regional OPC,"tumour-centred, read-depth weighted",NCAN* 0.30,SDC3* 0.27,OLIG1* 0.25,CLDN11 0.25,G0S2* 0.21
+Reactive hypoxia,"tumour-centred, read-depth weighted",VEGFA* 0.82,MT2A 0.65,LGALS3* 0.63,NDRG1* 0.62,IGFBP2* 0.61
+Radial glia,"tumour-centred, UMAP-density weighted",PTN* 0.53,B2M* 0.53,LINC01445 0.51,LANCL2* 0.43,MDK* 0.41
+Reactive immune,"tumour-centred, UMAP-density weighted",CRYAB* 0.36,GFAP 0.35,APLNR* 0.35,EFEMP1* 0.32,B2M 0.29
+Regional NPC,"tumour-centred, UMAP-density weighted",SNAP25* 0.78,NPAS4 0.38,THY1 0.33,GPM6A 0.30,STMN1 0.29
+Regional OPC,"tumour-centred, UMAP-density weighted",OLIG1* 0.25,CLDN11 0.24,NCAN* 0.23,SDC3* 0.22,CRYAB 0.19
+Reactive hypoxia,"tumour-centred, UMAP-density weighted",VEGFA* 0.69,IGFBP2* 0.54,LGALS3* 0.50,NDRG1* 0.50,CA12* 0.43
+Radial glia,"tumour-centred, read-depth weighted, leave-one-out",B2M* 0.56,PTN* 0.51,LINC01445 0.50,CD99 0.45,LANCL2* 0.38
+Reactive immune,"tumour-centred, read-depth weighted, leave-one-out",B2M 0.40,GFAP 0.37,FOS 0.37,LTF 0.31,MARCH6* 0.27
+Regional NPC,"tumour-centred, read-depth weighted, leave-one-out",SNAP25* 0.84,NPAS4 0.42,GPM6A 0.34,THY1 0.34,SLC1A2 0.33
+Regional OPC,"tumour-centred, read-depth weighted, leave-one-out",CLDN11 0.25,PMP22 0.18,MT3 0.18,CRYAB 0.17,PTN 0.14
+Reactive hypoxia,"tumour-centred, read-depth weighted, leave-one-out",VEGFA* 0.80,MT2A 0.65,NDRG1* 0.62,LGALS3* 0.58,IGFBP2* 0.56

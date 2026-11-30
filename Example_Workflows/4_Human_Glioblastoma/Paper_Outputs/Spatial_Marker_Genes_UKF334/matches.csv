@@ -1,0 +1,9 @@
+gene_of_interest,esfmg_gene,status,r,next_candidates
+GFAP,GFAP,kept,1.0,
+MT1G,GJA1,replaced,0.896,SLC1A2 0.87; AL078639.1 0.85; MT1E 0.84
+SNAP25,SNAP25,kept,1.0,
+DBI,OLIG1,replaced,0.784,OLIG2 0.74; CSPG4 0.74; RASSF2 0.72
+CD99,CD99,kept,1.0,
+CD9,CD9,kept,1.0,
+VEGFA,VEGFA,kept,1.0,
+LGALS3,LGALS3,kept,1.0,

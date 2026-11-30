@@ -1,12 +1,13 @@
 [project]
 name = "esfs"
 description = "esfs"
-version = "3.0.1"
+version = "3.0.2"
 authors = [
     { name = "Arthur Radley", email = "arthur_radley@hotmail.co.uk"}
 ]
 readme = {file = "README.md", content-type = "text/markdown"}
 requires-python = ">=3.10"
+license = {text = "MIT"}
 dependencies = [
     # Core scientific stack
     "numpy>=1.26",
@@ -20,6 +21,7 @@ dependencies = [
     # Single-cell ecosystem (tighter pins - API changes frequently)
     "anndata>=0.10,<0.12",
     "scanpy[leiden]>=1.10,<2.0",
+    "scikit-misc>=0.3",  # needed by scanpy's seurat_v3 highly variable gene ranking
 
     # ML/Analysis
     "scikit-learn>=1.4,<2.0",

@@ -1,0 +1,10 @@
+condition,block,file,dims,metric,n_spots,batch_ASW,mean_silhouette
+ESFS,ESS gene filtering,ESFS_Space_ES_GSS.npy,894,correlation,47976,0.9920541965441056,-0.0029866164962159517
+Scanpy_6000HVG_ESS,ESS gene filtering,Scanpy_6000HVG_ESS_PCA.npy,50,euclidean,47976,0.9105404444452013,0.01705676480458854
+Seurat_6000HVG_ESS,ESS gene filtering,Seurat_6000HVG_ESS_PCA.csv,10,euclidean,47976,0.8262194830887487,-0.0168594239262585
+Scanpy_6000HVG,no batch correction,Scanpy_6000HVG_PCA.npy,50,euclidean,47976,0.82738982775777,0.11675512380105238
+Seurat_6000HVG,no batch correction,Seurat_6000HVG_PCA.csv,10,euclidean,47976,0.677026223696415,0.18646738527480772
+Scanpy_default,no batch correction,Scanpy_PCA.npy,50,euclidean,47976,0.8200272315923699,0.13037390655230813
+Seurat_default,no batch correction,Seurat_PCA.csv,10,euclidean,47976,0.6998893253385454,0.17864332404259933
+Scanpy_Harmony,batch integration,Scanpy_Harmony.npy,50,euclidean,47976,0.8990129041937794,-0.09072608531532729
+Seurat_IntegrateData_RPCA,batch integration,Seurat_Integrated_RPCA_PCA.csv,30,euclidean,47976,0.7993418402196787,-0.17092668876367687

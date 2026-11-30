@@ -1,0 +1,322 @@
+---
+title: "ESFS workflow in R: human glioblastoma spatial transcriptomics"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+---
+
+This notebook applies the ESFS workflow to Visium spatial transcriptomics data of 15 glioblastoma tumours from Ravi et al. 2022, combined into one dataset, with a Seurat object. Each column of the data is a Visium spot, and the spots take the place of cells in the workflow.
+
+Steps:
+
+1. Rank genes by variability
+2. ES batch gene filtering
+3. ES gene set selection (ES-GSS)
+4. Cell embedding by correlation distance
+5. Over-clustering, ES-CCF and ES-FMG marker gene identification
+6. Save the results
+7. Score the transcriptional programs of Ravi et al. 2022
+8. Plot marker genes in spatial coordinates
+
+### Paths
+
+`workflow_paths.R` sets the folders. Input data are read from `Data/` with `data_path()`. Results are written to `Outputs_R/` with `out()`. The published results in `Paper_Outputs/` are never written to.
+
+```{r paths}
+source("workflow_paths.R")
+```
+
+### Load packages
+
+```{r packages, message=FALSE}
+library(Seurat)
+library(SeuratESFS)
+```
+
+### Set the graphics device
+
+Figures are drawn as PNG images with the cairo device where it is available, so that no display is needed.
+
+```{r graphics}
+if (capabilities("cairo")) {
+  options(bitmapType = "cairo")
+  knitr::opts_chunk$set(dev = "png", dev.args = list(type = "cairo"), dpi = 120)
+}
+```
+
+### Check the Python set-up
+
+```{r check}
+check_esfs()
+```
+
+### Load the counts matrix and sample information
+
+The tumour of each spot is in the cell metadata column `sample`, and the spot coordinates become the reduction `spatial`.
+
+```{r load}
+gbm <- H5ADToSeurat(data_path("Ravi2022_Combined.h5ad"))
+gbm
+```
+
+## 1. Rank genes by variability
+
+### Set the number of top-ranked genes to carry forward
+
+```{r n-top}
+n_top <- 6000
+```
+
+### Rank genes, then normalise and scale the counts
+
+Genes are ranked with Scanpy's highly variable gene selection on a log-normalised copy of the raw counts. The full ranking is kept. The counts of the ESFS data are then depth normalised and scaled. The counts in the Seurat object are left unchanged.
+
+```{r rank}
+gbm <- RankVariableGenes(gbm, flavor = "seurat", n_top_genes = 4000)
+gbm <- NormalizeESFS(gbm, target_sum = 1e4, exclude_highly_expressed = TRUE, scale = TRUE,
+                     scale_max = 10)
+```
+
+### Scale each gene to between 0 and 1
+
+Expression values above the 97.5th percentile of each gene are clipped, and each gene is divided by its maximum. The Entropy Sort Score (ESS) calculations need values between 0 and 1.
+
+```{r scale}
+gbm <- ScaleESFS(gbm)
+```
+
+## 2. ES batch gene filtering
+
+The ESS is calculated between every gene and every tumour label. Genes with an ESS above 0.01 for any tumour are removed from the ranking.
+
+```{r batch}
+gbm <- FindBatchGenes(gbm, batch = "sample", threshold = 0.01, save_matrices = c("ESSs", "SGs"),
+                      cores = -1)
+length(ESFSResults(gbm)$batch_genes)
+```
+
+## 3. ES gene set selection (ES-GSS)
+
+### Calculate the ESS between every pair of genes
+
+This is the slowest step. `cores = -1` uses all but one of the available cores.
+
+```{r gene-ess}
+gbm <- CalcGeneESS(gbm, cores = -1)
+```
+
+### Choose genes to label in the gene embedding
+
+The genes of five transcriptional programs of Ravi et al. 2022 are labelled. The same gene lists are scored in step 7.
+
+```{r programs}
+programs <- list(
+  Radial_Glia = c("PSPH", "LANCL2", "S100A8", "PTPRZ1", "EGFR", "PTN", "KCNIP1", "HAMP", "CXCL10",
+                  "SPP1", "MDK", "C1QB", "B2M", "S100A16", "HOPX", "TUBB2B", "BST2", "OXTR", "ID3",
+                  "HLA-C", "CD63", "IL1RAP", "ACSS3", "ITGAV", "IFITM3", "SPRED1", "TAP1", "GNG5",
+                  "TXNIP", "GAP43", "SERPING1", "GLDC", "RARRES3", "TUBB6", "ISG15", "ANXA2",
+                  "CD151", "TFRC", "HLA-B", "HTRA1", "SRGN", "H3F3B", "HLA-E", "SELENON", "METRN",
+                  "HINT1", "DAG1", "LPL", "S100A10", "IFI27", "CLPTM1L", "GBP1", "AP2M1", "EIF1",
+                  "DNAJC6", "CHGA", "COX7A1", "FBXL16", "PGAM1", "MEG3", "LOXL2"),
+  Reactive_Immune = c("CD74", "C3", "CCL3", "APLNR", "CCL4", "HLA-DRA", "CRYAB", "EFEMP1",
+                      "HLA-DPA1", "PTGDS", "FTL", "CCL4L2", "HLA-DRB1", "IGFBP7", "AZGP1", "THY1",
+                      "HSPA6", "CCDC127", "SDHA", "PDCD6", "MARCH6"),
+  Regional_NPC = c("HPCA", "SYN2", "SNAP25", "RTN1", "STMN2", "TMEM130", "SYT1", "ATP1A3", "SYN1",
+                   "NSG2", "LY6H", "VSNL1", "CHGB", "YWHAH", "ENC1", "CRYM", "BASP1", "SNCG",
+                   "NELL2", "KCNK1", "PLD3", "YWHAZ", "TUBB2A", "SNCA", "PTPRN", "UCHL1", "STXBP1",
+                   "BEX1", "ATP6V1G2", "MOAP1", "TMEM59L", "VAMP2", "BEX2", "PREPL", "SERINC1",
+                   "KLC1", "MAP2K1", "NSF", "NPTN", "NDRG4", "YWHAG", "ATP6V1A"),
+  Regional_OPC = c("MT2A", "SCD", "OLIG1", "MBP", "NCAN", "PLP1", "FABP7", "ANXA5", "SDC3",
+                   "SELENOP", "FXYD6", "TF", "PFN2", "CNP", "JUNB", "MEST", "SNHG12", "PPP3CA",
+                   "NAPB", "HLA-A", "ATP1B2", "MRC2", "PLIN2", "G0S2"),
+  Reactive_Hypoxia = c("ADM", "VEGFA", "HILPDA", "ZNF395", "ECE1", "SULF2", "IGFBP5", "EPAS1",
+                       "CA12", "SLC6A6", "GAPDH", "SMIM3", "MT1X", "DDIT4", "TPI1", "AKAP12",
+                       "SLC2A1", "IGFBP2", "LGALS3", "LDHA", "CD9", "PKM", "OLFM1", "LOX", "MT3",
+                       "ARRDC3", "PLOD2", "PYGL", "ARL4C", "CEBPD", "FAM162A", "NDRG1", "P4HA1",
+                       "PGK1", "SLC2A3", "ENO2", "GADD45B", "VIM", "ADAMTS9", "HSP90B1", "CHPF",
+                       "FAM20C", "PRDX2", "HSPA8", "PFKP", "PXYLP1", "TRIM9", "OAZ1", "NUPR1",
+                       "SLC3A2", "RAB13", "CALR", "BNIP3", "MXRA7", "HMOX1", "PPDPF", "AK5",
+                       "FAIM2", "LY6E", "HSPH1", "TUBB4A", "ANK2", "SH3BGRL3", "HSPB1", "LGALS3BP",
+                       "STMN1", "BEX3", "NDUFA4", "PHYHIP", "ATP5MD", "HSPA1B", "MLLT11",
+                       "ATP6V1E1", "RAMP1", "CCL2", "MDH1"))
+label_genes <- unique(unlist(programs))
+```
+
+### Cluster the top-ranked genes
+
+The top-ranked genes, with the batch genes removed, are embedded by their pairwise ESS and split into gene clusters. `clustering` takes the number of k-means clusters, `"hdbscan"`, or `NULL`.
+
+```{r gene-clusters}
+gbm <- FindGeneClusters(gbm, n_top = n_top, clustering = 4, label_genes = label_genes)
+table(ESFSResults(gbm)$gene_clusters)
+GeneClusterPlot(gbm)
+```
+
+### Build a cell embedding from each gene cluster
+
+Each embedding uses correlation distance on the log-transformed counts of one gene cluster. The embeddings are coloured by tumour.
+
+```{r gene-cluster-umaps, fig.width=12, fig.height=8}
+gbm <- RunGeneClusterUMAPs(gbm, n_neighbors = 50, min_dist = 0.1, log_transformed = TRUE)
+plots <- lapply(grep("^esfs\\.gc", names(gbm), value = TRUE), function(reduction) {
+  DimPlot(gbm, reduction = reduction, group.by = "sample", pt.size = 0.1, raster = FALSE) +
+    ggplot2::ggtitle(paste("Gene cluster", sub("esfs.gc", "", reduction))) + NoLegend()
+})
+patchwork::wrap_plots(plots, ncol = 2)
+```
+
+### Select the gene clusters to keep
+
+`clusters` lists the gene clusters used for the cell embedding. One of the four gene clusters, gene cluster 2, is kept for this dataset.
+
+```{r select, fig.width=7, fig.height=5}
+gbm <- SelectGeneClusters(gbm, clusters = 2, n_neighbors = 50, min_dist = 0.1,
+                          log_transformed = TRUE)
+DimPlot(gbm, reduction = "esfs.umap", group.by = "sample", pt.size = 0.1, raster = FALSE)
+```
+
+## 4. Cell embedding
+
+### The selected genes and their cell embedding
+
+The genes of the selected gene cluster are the variable features of the Seurat object, and their cell embedding is the reduction `esfs.umap`.
+
+```{r embedding}
+length(VariableFeatures(gbm))
+```
+
+## 5. Marker gene identification
+
+### Over-cluster the cells
+
+The cell neighbourhood graph uses correlation distance on the counts of the selected genes, without principal components. Leiden clustering is run at a high resolution so that the cells are split into more clusters than are biologically meaningful.
+
+```{r cluster, fig.width=5, fig.height=5}
+gbm <- FindESFSClusters(gbm, n_neighbors = 50, log_transformed = FALSE, resolution = 5,
+                        obs_key = "Broad_Leiden_Clusts")
+nlevels(gbm$esfs_clusters)
+DimPlot(gbm, reduction = "esfs.umap", group.by = "esfs_clusters", pt.size = 0.1, raster = FALSE) +
+  NoLegend()
+```
+
+### Add the copy number variation scores
+
+A copy number variation (CNV) score for each spot is read from `Data/` and stored in the cell metadata. The ESFS steps do not use it.
+
+```{r cnv}
+gbm$CNV_Scores <- as.numeric(ReadNPY(data_path("CNV_Scores.npy")))
+```
+
+### ES-CCF
+
+The ESS and Sort Gain are calculated between every gene and every cluster. For each gene, ES-CCF then finds the combination of clusters that maximises its ESS. The ESS between every gene and every cluster combination is calculated last.
+
+```{r ccf}
+gbm <- RunESCCF(gbm, key = "Clusts_Secondary_Features", cores = -1)
+head(ESFSResults(gbm)$ccf)
+```
+
+### ES-FMG
+
+ES-FMG selects `n_genes` marker genes with distinct, minimally overlapping expression profiles. `resolution` (between 0 and 1) sets how strongly overlap is penalised. The search starts from a random set of genes, and `num_reheats` is the number of times part of that set is re-randomised. `seed` seeds these random choices.
+
+```{r fmg}
+gbm <- RunESFMG(gbm, n_genes = 300, resolution = 1, num_reheats = 3, seed = 0)
+markers <- ESFSMarkers(gbm)
+head(markers)
+```
+
+### Smooth gene expression over each cell's nearest neighbours
+
+Neighbours are found by correlation distance on the log-transformed counts of the selected genes.
+
+```{r smooth}
+gbm <- SmoothESFS(gbm, knn = 50, log_scale = TRUE)
+```
+
+## 6. Save the results
+
+Everything is written to `Outputs_R/`. `SaveESFS()` writes the files of the Python workflow: `ES_adata.h5ad`, which holds every ES matrix and is several gigabytes, and one `.npy` file for each result.
+
+```{r save}
+SaveESFS(gbm, out())
+write.csv(markers, out("ES_FMG_Marker_Genes.csv"), row.names = FALSE)
+```
+
+## 7. Score the transcriptional programs of Ravi et al. 2022
+
+Each spot is scored for five transcriptional programs with Scanpy's `score_genes`, on the scaled counts. The first 25 genes of each program's list are used. The scores are stored in the cell metadata, and the Seurat object is saved.
+
+```{r scores}
+for (program in names(programs)) {
+  gbm <- ScoreGenesESFS(gbm, features = head(programs[[program]], 25), name = program,
+                        layer = "scaled", n_bins = 100)
+}
+summary(gbm[[]][, names(programs)])
+saveRDS(gbm, out("ES_Seurat_Object.rds"))
+list.files(out())
+```
+
+## 8. Plot marker genes in spatial coordinates
+
+### Define the plotting function
+
+The function plots the spots of one tumour at their spatial coordinates for a list of genes. Each spot takes the colour of the gene with the highest percentile-ranked expression in that spot. The brightness is the expression of that gene relative to its maximum.
+
+```{r spatial-function}
+plot_gene_spatial <- function(object, tumour, genes, colours, expression, clip = 97.5, pt.cex = 0.9) {
+  spots <- which(object$sample == tumour)
+  coords <- Embeddings(object, "spatial")[spots, ]
+  values <- expression[genes, spots, drop = FALSE]
+  values <- t(apply(values, 1, function(e) pmin(pmax(e, 0), quantile(e, clip / 100))))
+  relative <- values / (apply(values, 1, max) + 1e-9)
+  percentile <- t(apply(values, 1, function(e) (rank(e, ties.method = "first") - 1) / (length(e) - 1)))
+  best <- apply(percentile, 2, which.max)
+  brightness <- relative[cbind(best, seq_along(best))]
+  keep <- colSums(values) > 0
+  shade <- t(col2rgb(colours[genes][best])) / 255 * brightness
+  shown <- which(keep)[order(brightness[keep])]
+  plot(coords[shown, 2], coords[shown, 1], col = rgb(shade[shown, , drop = FALSE]), pch = 16,
+       cex = pt.cex, asp = 1, ylim = rev(range(coords[, 1])), axes = FALSE, xlab = "", ylab = "",
+       main = tumour, col.main = "white")
+  legend("topright", legend = genes, col = colours[genes], pch = 16, bty = "n", text.col = "white",
+         cex = 0.6)
+}
+```
+
+### Plot the gene list of each tumour in every tumour
+
+Four tumours each have a list of marker genes. Each row of the grid is a tumour and each column draws the gene list of one tumour. A gene keeps one colour across the grid. Unsmoothed expression is plotted. Listed genes that are not among the ES-FMG marker genes of the current run are printed. The grid is saved to a sub-folder of `Outputs_R/`.
+
+```{r spatial-plot}
+marker_gene_lists <- list(
+  "#UKF269_T_ST" = c("CHI3L2", "HAMP", "UBE2C", "STMN1", "NPAS4", "GFAP", "BHLHE41", "CLDN11"),
+  "#UKF334_T_ST" = c("CD99", "GFAP", "SNAP25", "MT1E", "VEGFA", "OLIG1"),
+  "#UKF243_T_ST" = c("SNAP25", "ITM2A", "FTH1", "GFAP", "PTN", "VEGFA"),
+  "#UKF313_T_ST" = c("IGFBP2", "IFITM3", "S100A11", "NDRG1", "RPS29", "CCDC80"))
+marker_gene_colours <- c(
+  GFAP = "#911eb4", SNAP25 = "#3cb44b", MT1E = "#FC0080", CCDC80 = "#e6194b", VEGFA = "#f0883d",
+  OLIG1 = "#fffac8", PTN = "#a9a9a9", CHI3L2 = "#ffe119", HAMP = "#fabebe", UBE2C = "#1616C6",
+  STMN1 = "#f032e6", NPAS4 = "#f40d0d", BHLHE41 = "#aaffc3", CLDN11 = "#F05623", CD99 = "#bcf60c",
+  ITM2A = "#edbe8f", FTH1 = "#008080", IGFBP2 = "#808000", IFITM3 = "#46f0f0", S100A11 = "#800000",
+  NDRG1 = "#e6beff", RPS29 = "#4c6ee8")
+
+listed <- unique(unlist(marker_gene_lists))
+setdiff(listed, markers$gene)
+
+expression <- log2(GetESFSData(gbm, listed, layer = "expression") + 1)
+png(out("Tumour_Marker_Genes", "Tumour_Marker_Genes_4x4.png"), width = 16, height = 16,
+    units = "in", res = 150)
+par(mfrow = c(4, 4), mar = c(0.5, 0.5, 2, 0.5), bg = "black")
+for (tumour in names(marker_gene_lists)) {
+  for (gene_list in marker_gene_lists) {
+    plot_gene_spatial(gbm, tumour, gene_list, marker_gene_colours, expression)
+  }
+}
+dev.off()
+```
+
+```{r session}
+sessionInfo()
+```
